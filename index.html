@@ -17,6 +17,8 @@
   <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" class="symbols" aria-hidden="true">
     <symbol id="chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
     <symbol id="cross" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="copy-icon" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></symbol>
+    <symbol id="move-icon" viewBox="0 0 24 24"><path d="M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z M8 13.5h8m-3-3 3 3-3 3"/></symbol>
     <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2c2 1.7 5.4 3 8 3.5v6c0 5-4 8.5-8 10.5-4-2-8-5.5-8-10.5v-6C6.6 5 10 3.7 12 2Z"/><path d="m8.5 12 2.3 2.3 4.7-5"/></symbol>
   </svg>
   <main>
@@ -85,7 +87,7 @@
     </section>
 
     <section class="contents" id="library" aria-label="我的文件" hidden>
-      <header class="folder-header">
+      <header class="folder-header" id="browse-header">
         <button class="button text-button" id="folder-back" type="button" aria-label="返回首页"><svg aria-hidden="true"><use href="#chevron"/></svg></button>
         <nav id="folder-path" aria-label="文件夹路径">
           <button type="button" id="path-root" aria-label="我的文件" hidden>
@@ -100,9 +102,17 @@
         </button>
         <button class="button text-button" id="import-file" type="button">＋ 导入</button>
       </header>
+      <header class="folder-header" id="selection-header" hidden>
+        <button class="button text-button" type="button" id="select-all">全选</button>
+        <strong id="selection-count" role="status">请选择项目</strong>
+        <button class="button text-button" type="button" id="select-cancel">取消</button>
+      </header>
       <div class="filter">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
+        <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
         <input type="search" id="folder-search" placeholder="搜索当前文件夹" aria-label="搜索当前文件夹" enterkeyhint="search" autocomplete="off">
+        <button class="button text-button" id="select-files" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>多选
+        </button>
       </div>
       <ul class="file-list" id="folder-files"></ul>
       <button class="button subtle more" id="folder-more" type="button" hidden>显示更多</button>
@@ -110,9 +120,26 @@
         <p id="folder-status" role="status" aria-live="polite"></p>
         <button class="button subtle" id="folder-rename" type="button" hidden>重命名</button>
       </footer>
+      <div id="batch-actions" role="group" aria-label="批量操作" hidden>
+        <button type="button" class="button" id="batch-copy"><svg aria-hidden="true"><use href="#copy-icon"/></svg>复制</button>
+        <button type="button" class="button" id="batch-move"><svg aria-hidden="true"><use href="#move-icon"/></svg>移动</button>
+        <button type="button" class="button" id="batch-extract"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V5h18v4M4 9h16v11H4zM12 16v-5m-3 3 3-3 3 3"/></svg>解压</button>
+        <button type="button" class="button" id="batch-save" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>保存</button>
+        <button type="button" class="button" id="batch-remove"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>移除</button>
+      </div>
     </section>
   </main>
 
+  <dialog id="remove-dialog" aria-labelledby="remove-title" aria-describedby="remove-warning">
+    <form method="dialog">
+      <h2 id="remove-title"></h2>
+      <p id="remove-warning"></p>
+      <div class="dialog-actions">
+        <button type="button" class="button subtle" id="remove-cancel" autofocus>取消</button>
+        <button type="submit" class="button" id="remove-confirm" value="remove">确认移除</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="extract-dialog" aria-labelledby="extract-title" aria-describedby="extract-name">
     <h2 id="extract-title">正在解压</h2>
     <p><bdi id="extract-name"></bdi></p>
@@ -142,10 +169,10 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 16 17 3a2.8 2.8 0 0 1 4 4L8 20l-5 1Z M13 21h8"/></svg>重命名
       </button>
       <button type="button" class="button subtle" id="item-copy">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></svg>复制
+        <svg aria-hidden="true"><use href="#copy-icon"/></svg>复制
       </button>
       <button type="button" class="button subtle" id="item-move">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z M8 13.5h8m-3-3 3 3-3 3"/></svg>移动
+        <svg aria-hidden="true"><use href="#move-icon"/></svg>移动
       </button>
     </div>
     <button type="button" class="button subtle" id="item-save">保存到设备</button>
@@ -254,6 +281,8 @@
     </section>
     <section>
       <h3>如何整理文件？</h3>
+      <p>点搜索框旁的「多选」或长按文件，勾选后可批量复制、移动、解压或移除。「全选」包括当前搜索结果中尚未展开的项目。更改搜索词会取消勾选不再匹配的项目。</p>
+      <p>批量解压会跳过文件夹和已解压的包，同一组分卷只处理一次。取消会停止剩余任务，保留已完成的文件夹。</p>
       <p>点「导入」旁的文件夹加号新建文件夹。点文件或文件夹旁的「···」可以重命名、复制或移动。选择位置时点左箭头返回上一级，也可以新建文件夹。</p>
     </section>
     <section>

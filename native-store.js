@@ -89,7 +89,8 @@ export function createNativeStore(legacy) {
     await initialize();
     if (writing) throw new Error('正在保存文件，请稍后再试。');
     if (token && receipts.has(token)) return;
-    for (const item of [source, destination]) {
+    const sources = Array.isArray(source) ? source : [source];
+    for (const item of [...sources, destination]) {
       if (item && records.get(item.path)?.id !== item.id) throw new Error('文件已更改，请重新打开文件夹。');
     }
     writing = true;
@@ -111,7 +112,15 @@ export function createNativeStore(legacy) {
         copy: (original, id) => data.set(id, original),
         delete: entry => removed.push(filename(entry))
       };
-      const children = subtree ? [...records.values()].filter(item => item.path.startsWith(source.path + '/')) : [];
+      const children = [];
+      if (subtree) {
+        const roots = new Set(sources.filter(item => item.directory).map(item => item.path));
+        const start = sources[0].parent.length + 1;
+        for (const item of records.values()) {
+          const end = item.path.indexOf('/', start);
+          if (end >= start && roots.has(item.path.slice(0, end))) children.push(item);
+        }
+      }
       change(items, blobs, children);
       for (const item of next.values()) {
         if (!data.has(item.id)) continue;

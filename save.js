@@ -27,24 +27,31 @@ export async function writeBlob(file, blob, signal) {
   return uri;
 }
 
-async function shareOnIOS(blob, name) {
+export async function shareOnIOS(entries) {
   const { Filesystem, Share } = window.Capacitor.Plugins;
   const folder = 'kaibao-' + crypto.getRandomValues(new Uint32Array(4)).join('-');
-  const filename = name.replace(/[\\/:\u0000-\u001f]/g, '_');
-  if (!filename || filename === '.' || filename === '..') throw new Error('无效文件名');
-  const file = { directory: 'CACHE', path: folder + '/' + filename };
+  const files = [];
+  const used = new Set();
+  await Filesystem.mkdir({ directory: 'CACHE', path: folder });
   try {
-    let uri;
-    if (blob.nativeFile) {
-      await Filesystem.mkdir({ directory: file.directory, path: folder });
-      ({ uri } = await Filesystem.copy({
-        directory: blob.nativeFile.directory, from: blob.nativeFile.path,
-        toDirectory: file.directory, to: file.path
-      }));
-    } else {
-      uri = await writeBlob(file, blob);
+    for (const { blob, name } of entries) {
+      const filename = name.replace(/[\\/:\u0000-\u001f]/g, '_');
+      if (!filename || filename === '.' || filename === '..') throw new Error('无效文件名');
+      const key = filename.normalize('NFC').toLowerCase();
+      if (used.has(key)) throw new Error('保存时文件名重复，请先重命名。');
+      used.add(key);
+      const file = { directory: 'CACHE', path: folder + '/' + filename };
+      if (blob.nativeFile) {
+        const { uri } = await Filesystem.copy({
+          directory: blob.nativeFile.directory, from: blob.nativeFile.path,
+          toDirectory: file.directory, to: file.path
+        });
+        files.push(uri);
+      } else {
+        files.push(await writeBlob(file, blob));
+      }
     }
-    await Share.share({ files: [uri] });
+    await Share.share({ files });
   } finally {
     await Filesystem.rmdir({ directory: 'CACHE', path: folder, recursive: true }).catch(() => {});
   }
@@ -60,7 +67,7 @@ export function bindSaveLink(link, blob, name, status) {
     link.setAttribute('aria-busy', 'true');
     link.textContent = '正在准备文件…';
     try {
-      await shareOnIOS(blob, name);
+      await shareOnIOS([{ blob, name }]);
     } catch (error) {
       if (link.onclick === save && error.message !== 'Share canceled') {
         status.textContent = '无法保存文件，请检查可用空间后重试。';

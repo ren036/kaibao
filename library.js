@@ -1,8 +1,8 @@
 import {
   createFolder, exportFile, extensionStart, importFile, listItems, mediaUrl, readFile, removeItem,
-  extractNative, receiveShared, renameItem, saveFolder, transferItem
+  extractNative, receiveShared, renameItem, saveFolder, transferItems, removeItems
 } from './library-store.js';
-import { isNativeIOS } from './save.js';
+import { isNativeIOS, shareOnIOS } from './save.js';
 import { previewType } from './preview.js';
 import { checkMemory, isMemoryError, memoryError, memoryMessage, watchMemory } from './memory.js';
 import { archiveExtension, archiveInput, archivePlan, archiveSignature, archiveTypo, headerLength, maxInput, volumeKey } from './formats.js';
@@ -102,6 +102,10 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
   const dialog = get('item-dialog');
   const parents = [];
   const recognized = new Set();
+  const selected = new Set();
+  const extractable = new Set();
+  let selecting = false;
+  let matches = [];
   let current = null;
   let items = [];
   let visible = pageSize;
@@ -223,6 +227,7 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
   new ResizeObserver(fitPath).observe(path);
 
   function show(state, records) {
+    if (selecting) setSelection(false);
     current = state.current ?? null;
     visible = state.visible ?? pageSize;
     search.value = state.query ?? '';
@@ -247,7 +252,8 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
     });
   }
 
-  function chooseDestination(item, copy) {
+  function chooseDestination(entries, copy) {
+    const excluded = new Set(entries.map(item => item.id));
     const picker = get('destination-dialog');
     const up = get('destination-up');
     const folders = get('destination-list');
@@ -255,7 +261,8 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
     const submit = get('destination-submit');
     const create = get('destination-new');
     const trail = [...parents.map(state => state.current), current];
-    get('destination-title').textContent = copy ? '复制到' : '移动到';
+    const verb = copy ? '复制' : '移动';
+    get('destination-title').textContent = verb + (entries.length > 1 ? ' ' + entries.length + ' 项' : '') + '到';
     submit.textContent = copy ? '复制到这里' : '移动到这里';
     get('destination-cancel').onclick = () => picker.close();
 
@@ -270,7 +277,7 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
       try {
         const records = await listItems(destination);
         if (destination !== trail.at(-1) || submit.onclick !== transfer) return;
-        const choices = records.filter(record => record.directory && record.id !== item.id)
+        const choices = records.filter(record => record.directory && !excluded.has(record.id))
           .sort((a, b) => collator.compare(a.name, b.name));
         for (const folder of choices) {
           const button = document.createElement('button');
@@ -286,7 +293,7 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
         }
         folders.scrollTop = 0;
         create.disabled = false;
-        submit.disabled = !copy && item.parent === (destination?.path ?? '');
+        submit.disabled = !copy && entries[0].parent === (destination?.path ?? '');
         if (submit.disabled) tip.textContent = '请选择其他文件夹，或新建文件夹。';
         else if (!choices.length) tip.textContent = '这里没有其他子文件夹。';
       } catch (error) {
@@ -298,12 +305,13 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
       picker.inert = true;
       tip.textContent = copy ? '正在复制…' : '正在移动…';
       try {
-        const result = await transferItem(item, destination, copy);
+        const results = await transferItems(entries, destination, copy);
         picker.close();
         parents.length = 0;
         for (const folder of trail.slice(0, -1)) parents.push({ current: folder });
         current = destination;
-        await reveal(result, '已' + (copy ? '复制' : '移动') + '「' + result.name + '」到当前文件夹');
+        const what = results.length === 1 ? '「' + results[0].name + '」' : ' ' + results.length + ' 项';
+        await reveal(results[0], '已' + verb + what + '到当前文件夹');
       } catch (error) {
         tip.textContent = errorText(error);
       } finally {
@@ -354,7 +362,7 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
     return save({ blob: await exportFile(item), name: item.name });
   }
 
-  async function extractToFolder(item) {
+  async function extractToFolder(item, batch = '') {
     const controller = new AbortController();
     const { signal } = controller;
     const unwatch = watchMemory(() => {
@@ -393,32 +401,45 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
       checkMemory();
       const plan = archivePlan(item, items);
       if (plan.source.depth > 8) throw new Error('已达到 8 层内层压缩包上限。可另存后重新导入。');
-      if (isNativeIOS) {
+      if (isNativeIOS || batch) {
         cancel.disabled = false;
         cancel.onclick = stop;
         dialog.oncancel = event => { event.preventDefault(); stop(); };
-        get('extract-name').textContent = plan.source.name;
+        get('extract-name').textContent = batch + plan.source.name;
         progress(0, 0);
         dialog.showModal();
+      }
+      if (isNativeIOS) {
         const prompt = data => new Promise(resolve => askPassword({ postMessage: answer => resolve(answer.value) }, data));
         result = await extractNative(plan, items, signal, prompt, progress, saving);
-        if (result === null) return message('已取消解压');
+        if (result === null) return batch ? null : message('已取消解压');
         output = result?.output;
       }
       if (!output) {
-        if (dialog.open) dialog.close();
+        if (dialog.open && !batch) dialog.close();
         const input = await archiveInput(item, items, entry => readFile(entry, signal), signal);
         if (signal.aborted) throw signal.reason;
         message('正在解压…');
-        result = await unpack(input, askPassword, (done, total) => message('正在解压 ' + done + ' / ' + total + ' 项…'), signal);
-        if (!result) return message('已取消解压');
+        if (batch) {
+          title.textContent = '正在解压';
+          detail.textContent = '正在读取压缩包…';
+        }
+        result = await unpack(input, askPassword, (done, total) => {
+          if (!batch) return message('正在解压 ' + done + ' / ' + total + ' 项…');
+          bar.value = 100 * done / total;
+          detail.textContent = done + ' / ' + total + ' 项';
+          percent.textContent = Math.floor(bar.value) + '%';
+        }, signal);
+        if (!result) return batch ? null : message('已取消解压');
         checkMemory();
+        if (batch) saving();
         message('正在保存到本机…');
         output = await saveFolder(input.source, items, result.files, signal);
       }
     } catch (error) {
       if (get('password-dialog').open) get('password-dialog').close();
-      if (signal.aborted && !isMemoryError(signal.reason)) return message('已取消解压');
+      if (signal.aborted && !isMemoryError(signal.reason)) return batch ? null : message('已取消解压');
+      if (batch) throw signal.aborted ? memoryError() : error;
       return archiveError(item, signal.aborted ? memoryMessage : errorText(error));
     } finally {
       unwatch();
@@ -431,6 +452,7 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
     if (result.format === '分卷合并') notices.push('无法自动确认末卷是否齐全，请核对文件大小');
     if (skipped) notices.push('已跳过 ' + skipped + ' 个加密或无效条目');
     items = await listItems(current);
+    if (batch) return { output, notices };
     locateFolder(output, notices);
   }
 
@@ -444,8 +466,8 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
     };
     get('item-save').hidden = item.directory;
     action('item-rename', () => editName(current, item, reveal));
-    action('item-copy', () => chooseDestination(item, true));
-    action('item-move', () => chooseDestination(item, false));
+    action('item-copy', () => chooseDestination([item], true));
+    action('item-move', () => chooseDestination([item], false));
     action('item-save', async () => save({ blob: await exportFile(item), name: item.name }));
     action('item-remove', async () => {
       const warning = item.directory ? '文件夹里的所有内容也会移除。' : '设备上的原文件不受影响。';
@@ -456,13 +478,162 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
     dialog.showModal();
   }
 
+  function setSelection(enabled, first) {
+    selecting = enabled;
+    selected.clear();
+    if (first) selected.add(first.id);
+    screen.classList.toggle('selecting', enabled);
+    get('browse-header').hidden = enabled;
+    get('selection-header').hidden = !enabled;
+    get('select-files').hidden = enabled;
+    get('batch-actions').hidden = !enabled;
+    if (!enabled && incoming) queueMicrotask(drain);
+  }
+
+  const chosen = () => matches.filter(item => selected.has(item.id));
+
+  function updateSelection() {
+    const count = selected.size;
+    get('selection-count').textContent = count ? '已选 ' + count + ' 项' : '请选择项目';
+    get('select-all').textContent = count && count === matches.length ? '取消全选' : '全选';
+    get('select-all').disabled = !matches.length;
+    for (const id of ['batch-copy', 'batch-move', 'batch-remove']) get(id).disabled = !count;
+    get('batch-save').hidden = !isNativeIOS;
+    get('batch-save').disabled = !count || matches.some(item => selected.has(item.id) && item.directory);
+    get('batch-extract').disabled = !count || ![...selected].some(id => extractable.has(id));
+  }
+
+  function startSelection(first) {
+    if (busy || selecting) return;
+    message();
+    setSelection(true, first);
+    render();
+    if (first) get('row-' + first.id)?.scrollIntoView({ block: 'nearest' });
+  }
+
+  function cancelSelection() {
+    message();
+    setSelection(false);
+    render();
+    fitPath();
+  }
+
+  function longPress(button, item) {
+    let timer;
+    button.onpointerdown = event => {
+      if (!event.isPrimary || event.button !== 0) return;
+      const { clientX, clientY } = event;
+      timer = setTimeout(() => {
+        if (!button.isConnected || document.querySelector('dialog[open]')) return;
+        // A touch release can synthesize a click on the checkbox that just
+        // replaced this button. A fresh press is always a deliberate tap.
+        if (event.pointerType === 'touch') {
+          const suppress = click => {
+            if (!click.detail) return;
+            click.preventDefault();
+            click.stopPropagation();
+          };
+          document.addEventListener('click', suppress, { capture: true, once: true });
+          document.addEventListener('pointerdown', () => document.removeEventListener('click', suppress, true),
+            { capture: true, once: true });
+        }
+        startSelection(item);
+      }, 480);
+      button.onpointermove = move => {
+        if (Math.hypot(move.clientX - clientX, move.clientY - clientY) > 10) clearTimeout(timer);
+      };
+    };
+    button.onpointerup = button.onpointercancel = button.onpointerleave = () => clearTimeout(timer);
+    button.oncontextmenu = event => event.preventDefault();
+  }
+
+  get('select-files').onclick = () => startSelection();
+  get('select-cancel').onclick = cancelSelection;
+  get('select-all').onclick = () => {
+    const all = selected.size === matches.length;
+    selected.clear();
+    if (!all) for (const item of matches) selected.add(item.id);
+    render();
+  };
+  get('batch-copy').onclick = () => chooseDestination(chosen(), true);
+  get('batch-move').onclick = () => chooseDestination(chosen(), false);
+  get('batch-save').onclick = () => run(async () => {
+    const entries = chosen();
+    message('正在准备 ' + entries.length + ' 个文件…');
+    try {
+      await shareOnIOS(entries.map(item => ({ name: item.name, blob: exportFile(item) })));
+      cancelSelection();
+    } catch (error) {
+      if (error.message === 'Share canceled') return message();
+      throw error;
+    }
+  });
+  get('batch-remove').onclick = () => {
+    const entries = chosen();
+    const folders = entries.filter(item => item.directory).length;
+    const confirm = get('remove-dialog');
+    get('remove-title').textContent = '从开包移除 ' + entries.length + ' 项？';
+    get('remove-warning').textContent = (folders ? '所选 ' + folders + ' 个文件夹内的全部内容也会移除。' : '') +
+      '此操作无法撤销，不影响网盘或设备上的原文件。';
+    get('remove-cancel').onclick = () => confirm.close();
+    confirm.returnValue = '';
+    confirm.onclose = () => {
+      if (confirm.returnValue !== 'remove') return;
+      run(async () => {
+        message('正在移除…');
+        await removeItems(entries);
+        show(view(), await listItems(current));
+        message('已从开包移除 ' + entries.length + ' 项');
+      });
+    };
+    confirm.showModal();
+  };
+
+  get('batch-extract').onclick = () => run(async () => {
+    const queue = new Map();
+    let skipped = 0;
+    for (const item of chosen()) {
+      if (!extractable.has(item.id)) { skipped++; continue; }
+      queue.set(volumeKey(item.name) || item.id, item);
+    }
+    const state = view();
+    setSelection(false);
+    render();
+    let done = 0, failed = 0, index = 0, cancelled = false;
+    let first, warning = '', notice = '';
+    for (const item of queue.values()) {
+      const label = ++index + ' / ' + queue.size + ' · ';
+      try {
+        const result = await extractToFolder(item, label);
+        if (!result) { cancelled = true; break; }
+        done++;
+        first ??= result.output;
+        if (result.notices.length) notice ||= item.name + '：' + result.notices.join('。');
+      } catch (error) {
+        failed++;
+        const reason = errorText(error);
+        const stop = reason === memoryMessage || /空间不足|存储空间|写入失败/.test(reason);
+        if (!warning || stop) warning = item.name + '：' + reason;
+        if (stop) break;
+      }
+    }
+    show({ ...state, query: first ? '' : state.query, reveal: first?.id }, items);
+    if (first) get('row-' + first.id)?.scrollIntoView({ block: 'nearest' });
+    const summary = ['已解压 ' + done + ' 个包'];
+    if (skipped) summary.push('跳过 ' + skipped + ' 项');
+    if (failed) summary.push('失败 ' + failed + ' 个');
+    if (cancelled) summary.push('已取消');
+    if (queue.size > index) summary.push('未处理 ' + (queue.size - index) + ' 个');
+    message([summary.join('，'), warning, notice].filter(Boolean).map(text => text.replace(/。$/, '')).join('。'), Boolean(failed));
+  });
+
   function row(item, folder) {
     const li = document.createElement('li');
     li.id = 'row-' + item.id;
     li.className = 'file-row';
     const suggestion = !item.directory && !folder && archiveTypo(item.name);
     const archive = !item.directory && (folder || archiveExtension.test(item.name) || suggestion || recognized.has(item.id));
-    const open = document.createElement('button');
+    const open = document.createElement(selecting ? 'label' : 'button');
     open.className = 'item-name';
     const icon = document.createElement('span');
     icon.className = 'file-icon' + (item.directory ? ' folder-icon' : archive ? ' zip-icon' : '');
@@ -476,6 +647,22 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
     if (suggestion) detail.textContent += ' · 请检查后缀';
     text.append(name, detail);
     open.append(icon, text);
+    if (selecting) {
+      const check = document.createElement('input');
+      check.type = 'checkbox';
+      check.checked = selected.has(item.id);
+      li.classList.toggle('checked', check.checked);
+      check.onchange = () => {
+        if (check.checked) selected.add(item.id);
+        else selected.delete(item.id);
+        li.classList.toggle('checked', check.checked);
+        updateSelection();
+      };
+      open.prepend(check);
+      li.append(open);
+      return li;
+    }
+    longPress(open, item);
     open.onclick = () => run(() => openItem(item, archive, folder));
     li.append(open);
     if (archive && !folder) {
@@ -509,12 +696,24 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
     const ordered = items.filter(item => !ids.has(item.source))
       .sort((a, b) => b.created - a.created || collator.compare(a.name, b.name))
       .flatMap(item => folders.has(item.id) ? [item, folders.get(item.id)] : [item]);
-    const matches = ordered.filter(item => item.name.normalize('NFC').toLowerCase().includes(query));
+    matches = ordered.filter(item => item.name.normalize('NFC').toLowerCase().includes(query));
+    get('select-files').disabled = !matches.length;
+    const outputFor = item => folders.get(item.id) ?? (item.directory ? null : volumeFolders.get(volumeKey(item.name)));
+    if (selecting) {
+      extractable.clear();
+      const ids = new Set();
+      for (const item of matches) {
+        ids.add(item.id);
+        if (!item.directory && !outputFor(item) &&
+            (archiveExtension.test(item.name) || archiveTypo(item.name) || recognized.has(item.id))) {
+          extractable.add(item.id);
+        }
+      }
+      for (const id of selected) if (!ids.has(id)) selected.delete(id);
+      updateSelection();
+    }
     if (reveal) visible = Math.max(visible, matches.findIndex(item => item.id === reveal) + 1);
-    list.replaceChildren(...matches.slice(0, visible).map(item => {
-      const folder = folders.get(item.id) ?? (item.directory ? null : volumeFolders.get(volumeKey(item.name)));
-      return row(item, folder);
-    }));
+    list.replaceChildren(...matches.slice(0, visible).map(item => row(item, outputFor(item))));
     if (!matches.length) {
       const empty = document.createElement('li');
       empty.className = 'file-empty';
@@ -526,6 +725,11 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
 
   back.onclick = () => {
     if (busy) return;
+    if (selecting) {
+      cancelSelection();
+      watchBack();
+      return;
+    }
     if (parents.length) return goToParent(parents.length - 1);
     watcher?.destroy();
     watcher = null;
@@ -555,7 +759,7 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
 
   // Wait for an active extraction, password prompt or file operation to finish.
   function drain() {
-    if (!incoming || busy || document.querySelector('dialog[open]')) return;
+    if (!incoming || busy || selecting || document.querySelector('dialog[open]')) return;
     const { batches, count, failed } = incoming;
     incoming = null;
     return run(async () => {

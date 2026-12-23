@@ -210,3 +210,67 @@ test('aborting a native split job removes even a late success and never publishe
   assert.deepEqual([...data.keys()], [dir + items[1].id]);
   assert.deepEqual(await store.listItems(null), items);
 });
+
+test('batch transfer preserves archive links, rolls back failed copies and checks all selected roots', async () => {
+  const { bridge, data, fs } = device();
+  bridge.index = JSON.stringify({ items: [], receipts: [] });
+  const lib = await import('../library-store.js?batch');
+  const archive = await lib.importFile(null, [new File(['zip'], '项目.zip')]);
+  const folder = await lib.saveFolder(archive, [archive], [{ path: '子目录/a.txt', directory: false, blob: new Blob(['document']) }]);
+  const other = await lib.createFolder(null, '其他');
+  const nested = await lib.createFolder(other, '内层');
+  const target = await lib.createFolder(null, '目标');
+  const group = [folder, other, archive];
+  await assert.rejects(lib.transferItems(group, nested, true), /子文件夹/);
+  const before = bridge.index;
+  const copy = fs.copy;
+  let count = 0;
+  fs.copy = async request => {
+    await copy(request);
+    if (++count === 2) throw new Error('disk full');
+  };
+  await assert.rejects(lib.transferItems(group, target, true), /disk full/);
+  assert.equal(bridge.index, before);
+  assert.equal(data.size, 2);
+  fs.copy = copy;
+  const copied = await lib.transferItems(group, target, true);
+  assert.equal(copied[0].source, copied[2].id);
+  assert.notEqual(copied[0].source, archive.id);
+  const [sub] = await lib.listItems(copied[0]);
+  const [doc] = await lib.listItems(sub);
+  assert.equal(await (await lib.readFile(doc)).text(), 'document');
+  const moved = await lib.transferItems(copied, null, false);
+  assert.deepEqual(moved.map(item => item.name), ['项目 (2)', '其他 (2)', '项目 (2).zip']);
+  assert.equal(moved[0].source, moved[2].id);
+  assert.deepEqual(await lib.listItems(target), []);
+  assert.equal((await lib.listItems(moved[1]))[0].name, '内层');
+  await assert.rejects(lib.removeItems([folder, { ...archive, id: 'changed' }]), /文件已更改/);
+  assert.equal(data.size, 4);
+  await lib.removeItems(moved);
+  assert.equal(data.size, 2);
+  assert.equal((await lib.listItems(folder))[0].name, '子目录');
+  await lib.removeItems(group);
+  assert.equal(data.size, 0);
+  assert.deepEqual(await lib.listItems(null), [target]);
+});
+
+test('iOS batch save uses one share sheet and clears its temporary copies on failure', async () => {
+  const { fs } = device();
+  const { shareOnIOS } = await import('../save.js');
+  const shared = [];
+  let cleanup = 0;
+  window.Capacitor.Plugins.Share = { async share({ files }) { shared.push(files); } };
+  fs.mkdir = async () => {};
+  fs.rmdir = async () => { cleanup++; };
+  fs.copy = async ({ to }) => ({ uri: 'file:///' + to });
+  const entries = ['a.zip', 'b.rar'].map(name => ({ name, blob: { nativeFile: { directory: 'LIBRARY', path: name } } }));
+  await shareOnIOS(entries);
+  assert.deepEqual(shared.map(files => files.map(uri => uri.split('/').at(-1))), [['a.zip', 'b.rar']]);
+  fs.copy = async ({ from }) => {
+    if (from === 'b.rar') throw new Error('disk full');
+    return { uri: from };
+  };
+  await assert.rejects(shareOnIOS(entries), /disk full/);
+  assert.equal(shared.length, 1);
+  assert.equal(cleanup, 2);
+});

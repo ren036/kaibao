@@ -1,4 +1,4 @@
-import { archiveBase, archiveExtension, archiveSignature, archiveTypo, extensionNotice, headerLength, maxInput } from './formats.js';
+import { archiveBase, archiveExtension, archiveSignature, archiveTypo, extensionNotice, headerLength, maxInput, volumeKey } from './formats.js';
 import { checkMemory, memoryError } from './memory.js';
 import { isNativeIOS } from './save.js';
 import { createNativeStore } from './native-store.js';
@@ -94,10 +94,19 @@ async function writeBrowser(source, change, destination = null, signal, subtree)
       signal?.removeEventListener('abort', cancel);
       reject(signal?.reason ?? tx.error ?? new Error('文件已更改，请重新打开文件夹。'));
     };
+    const sources = Array.isArray(source) ? source : [source];
     function apply() {
-      if (!subtree) return update([]);
-      const request = items.getAll(descendants(source.path));
-      request.onsuccess = () => update(request.result);
+      const folders = subtree ? sources.filter(item => item.directory) : [];
+      if (!folders.length) return update([]);
+      const children = [];
+      let remaining = folders.length;
+      for (const folder of folders) {
+        const request = items.getAll(descendants(folder.path));
+        request.onsuccess = () => {
+          for (const item of request.result) children.push(item);
+          if (!--remaining) update(children);
+        };
+      }
     }
     function update(children) {
       try {
@@ -118,7 +127,7 @@ async function writeBrowser(source, change, destination = null, signal, subtree)
         reject(error);
       }
     }
-    const checks = [source, destination].filter(Boolean);
+    const checks = [...sources, destination].filter(Boolean);
     let pending = checks.length;
     if (!pending) return apply();
     for (const expected of checks) {
@@ -137,7 +146,10 @@ function makeItem(parent, name, directory, depth = 0) {
 }
 
 function uniqueName(siblings, base, suffix = '') {
-  const used = new Set(siblings.map(item => key(item.name)));
+  return availableName(new Set(siblings.map(item => key(item.name))), base, suffix);
+}
+
+function availableName(used, base, suffix) {
   let name = base + suffix;
   for (let i = 2; used.has(key(name)); i++) name = base + ' (' + i + ')' + suffix;
   return name;
@@ -302,62 +314,96 @@ export async function createFolder(parent, value) {
 }
 
 export function renameItem(item, value) {
-  return relocate(item, item.parent, checkedName(value), false);
+  return relocate([item], item.parent, [checkedName(value)], false).then(([result]) => result);
 }
 
 export async function transferItem(item, destination, copy) {
-  const parent = destination?.path ?? '';
-  if (parent === item.path || parent.startsWith(item.path + '/')) {
-    throw new Error('不能将文件夹放入自身或其子文件夹。');
-  }
-  if (!copy && parent === item.parent) throw new Error('文件已在当前目录，请选择其他位置。');
-  const at = item.directory ? item.name.length : extensionStart(item.name);
-  const name = uniqueName(await listItems(destination), item.name.slice(0, at), item.name.slice(at));
-  return relocate(item, parent, name, copy, destination);
+  return (await transferItems([item], destination, copy))[0];
 }
 
-async function relocate(item, parent, name, copy, destination) {
-  const target = { ...item, name, parent, path: parent + '/' + key(name) };
-  if (copy || item.parent !== parent) {
-    target.created = Date.now();
-    delete target.source;
+function checkSelection(entries) {
+  if (!entries.length || new Set(entries.map(entry => entry.id)).size !== entries.length ||
+      entries.some(entry => entry.parent !== entries[0].parent)) {
+    throw new Error('请重新选择同一目录中的文件。');
   }
-  if (copy) target.id = identity();
-  await write(item, (items, blobs, records) => {
-    if (item.path === target.path) {
-      items.put(target); // Only the spelling or letter case changed.
-      return;
+}
+
+export async function transferItems(entries, destination, copy) {
+  checkSelection(entries);
+  const parent = destination?.path ?? '';
+  if (entries.some(item => parent === item.path || parent.startsWith(item.path + '/'))) {
+    throw new Error('不能将文件夹放入自身或其子文件夹。');
+  }
+  if (!copy && parent === entries[0].parent) throw new Error('文件已在当前目录，请选择其他位置。');
+  const used = new Set((await listItems(destination)).map(item => key(item.name)));
+  // Reserve unconflicted names before assigning suffixes to duplicates.
+  const reserved = new Set([...used, ...entries.map(item => key(item.name))]);
+  const split = new Set(entries.filter(item => !item.directory && /\.(?:part\d+\.rar|[rz]\d{2,}|\d{3,})$/i.test(item.name))
+    .map(item => volumeKey(item.name)));
+  const names = entries.map(item => {
+    if (!used.has(key(item.name))) return item.name;
+    if (!item.directory && split.has(volumeKey(item.name))) {
+      throw new Error('目标目录有同名分卷，请新建文件夹以保留分卷名称。');
+    }
+    const at = item.directory ? item.name.length : extensionStart(item.name);
+    const name = availableName(reserved, item.name.slice(0, at), item.name.slice(at));
+    reserved.add(key(name));
+    return name;
+  });
+  return relocate(entries, parent, names, copy, destination);
+}
+
+// All roots are siblings. Remap IDs together so an archive and its output
+// folder stay linked even if the two were selected in reverse order.
+async function relocate(entries, parent, names, copy, destination) {
+  const targets = entries.map((item, i) => ({
+    ...item, name: names[i], parent, path: parent + '/' + key(names[i])
+  }));
+  await write(entries, (items, blobs, records) => {
+    const ids = new Map();
+    const roots = new Map();
+    for (const original of [...entries, ...records]) {
+      ids.set(original.id, copy ? identity() : original.id);
     }
     function store(original, next) {
+      next.id = ids.get(original.id);
+      if (!copy && original.path === next.path) {
+        items.put(next);
+        return;
+      }
+      if (copy || original.parent === entries[0].parent) {
+        if (original.source && ids.has(original.source)) next.source = ids.get(original.source);
+        else if (copy || original.parent !== parent) delete next.source;
+      }
       if (!copy) items.delete(original.path);
       items.add(next);
       if (copy && !original.directory) blobs.copy(original, next.id);
     }
-    store(item, target);
-    if (!item.directory) return;
-    // Remap archive/folder links inside a copied tree, independent of key order.
-    const ids = copy && new Map(records.map(child => [child.id, identity()]));
+    entries.forEach((item, i) => {
+      const target = targets[i];
+      if (copy || item.parent !== parent) target.created = Date.now();
+      roots.set(item.path, target.path);
+      store(item, target);
+    });
     for (const child of records) {
-      const next = {
-        ...child,
-        path: target.path + child.path.slice(item.path.length),
-        parent: target.path + child.parent.slice(item.path.length)
-      };
-      if (copy) {
-        next.id = ids.get(child.id);
-        next.source = ids.get(child.source);
-      }
-      store(child, next);
+      const root = child.path.slice(0, child.path.indexOf('/', entries[0].parent.length + 1));
+      const prefix = roots.get(root);
+      store(child, { ...child, path: prefix + child.path.slice(root.length), parent: prefix + child.parent.slice(root.length) });
     }
-  }, destination, null, item.directory);
-  return target;
+  }, destination, null, entries.some(item => item.directory));
+  return targets;
 }
 
 export function removeItem(item) {
-  return write(item, (items, blobs, children) => {
-    for (const entry of [item, ...children]) {
+  return removeItems([item]);
+}
+
+export function removeItems(entries) {
+  checkSelection(entries);
+  return write(entries, (items, blobs, children) => {
+    for (const entry of [...entries, ...children]) {
       items.delete(entry.path);
       if (!entry.directory) blobs.delete(entry);
     }
-  }, null, null, item.directory);
+  }, null, null, entries.some(item => item.directory));
 }

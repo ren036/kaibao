@@ -206,8 +206,36 @@ svg { display: block; width: 22px; height: 22px; flex: none; fill: none; stroke:
 #folder-back svg { transform: rotate(180deg); width: 25px; height: 25px; }
 #import-file { margin-right: -6px; }
 .file-detail { color: var(--muted); font-size: 13px; margin-top: 4px; line-height: 1.45; }
-.filter { position: relative; margin-block: 6px; }
-.filter svg { position: absolute; left: 13px; top: 12px; color: var(--muted); width: 20px; height: 20px; pointer-events: none; }
+.filter { display: flex; align-items: center; gap: 8px; position: relative; margin-block: 6px; }
+.filter .search-icon { position: absolute; left: 13px; top: 12px; color: var(--muted); width: 20px; height: 20px; pointer-events: none; }
+.filter input { min-width: 0; }
+#select-files { flex: none; padding-inline: 4px; gap: 5px; }
+#select-files svg { width: 20px; height: 20px; }
+#selection-header { display: grid; grid-template-columns: 1fr auto 1fr; }
+#select-all { justify-self: start; margin-left: -6px; }
+#select-cancel { justify-self: end; margin-right: -6px; }
+#selection-count { font-size: 17px; }
+.contents.selecting { padding-bottom: 0; }
+#batch-actions {
+  display: flex;
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-top: auto;
+  padding-block: 6px calc(6px + var(--bottom));
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+  color: var(--accent);
+}
+#batch-actions .button { flex: 1; min-height: 56px; flex-direction: column; gap: 4px; font-size: 13px; padding: 0; }
+#batch-actions button:active:not(:disabled) { background: var(--soft); }
+#batch-remove { color: #bb2744; }
+#remove-confirm { background: #be2948; color: white; }
+#remove-dialog { padding-top: 24px; }
+.selecting #folder-footer { margin-top: 0; padding-bottom: 8px; }
+.item-name { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.file-row.checked { background: #f5f2ff; border-radius: 12px; border-color: transparent; }
+.selecting .item-name { padding-inline: 8px; gap: 12px; }
 .filter input { width: 100%; min-height: 44px; border: 0; border-radius: 13px; background: #f4f3f9; padding: 0 12px 0 41px; font-size: 16px; }
 input[type="checkbox"] {
   appearance: none;
@@ -343,7 +371,7 @@ input[type="checkbox"]:checked::before { content: ""; width: 7px; height: 12px; 
 .item-more { padding: 0; min-width: 44px; font-size: 22px; letter-spacing: 1px; }
 .unpack { padding-inline: 14px; }
 #folder-footer:has(p:empty) { display: none; }
-.contents:has(#folder-status:empty) { padding-bottom: var(--bottom); }
+.contents:not(.selecting):has(#folder-status:empty) { padding-bottom: var(--bottom); }
 #folder-status { flex: 1; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; max-height: 6em; overflow: auto; }
 #folder-status.error, #item-remove { color: #a1304c; }
 #item-title { overflow-wrap: anywhere; font-size: 17px; }
