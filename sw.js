@@ -5,7 +5,7 @@ const prefix = 'kaibao:' + self.registration.scope + ':';
 const cacheName = prefix + self.KAIBAO_REVISION;
 const files = [
   './', './style.css', './app.js', './library.js', './library-store.js', './worker.js', './dzip.js',
-  './preview.js', './pdf-preview.js', './save.js', './native-store.js', './web-version.js', './web-updates.js',
+  './preview.js', './pdf-preview.js', './save.js', './native-store.js', './web-version.js', './web-updates.js', './update-dialog.js',
   './formats.js', './memory.js', './decoders.js', './vendor/7zip/7zz.es6.js', './vendor/7zip/7zz.wasm', './vendor/codecs.wasm',
   './manifest.webmanifest', './assets/icon-192.png', './assets/icon-512.png', './assets/archive.png',
   './assets/example.zip', './vendor/libarchive.js', './vendor/libarchive.wasm', './vendor/zip.js',
@@ -22,9 +22,36 @@ self.addEventListener('message', event => {
   }
 });
 
-self.addEventListener('install', event => {
+async function cacheRelease() {
   const requests = files.map(file => new Request(new URL(file, self.registration.scope), { cache: 'reload' }));
-  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(requests)).then(() => self.skipWaiting()));
+  const existing = await caches.has(cacheName);
+  const cache = await caches.open(cacheName);
+  // A same-revision reinstall must replace the live cache atomically.
+  if (existing || !self.registration.active) return cache.addAll(requests);
+  let done = 0;
+  const pages = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  function report() {
+    for (const page of pages) {
+      if (page.url.startsWith(self.registration.scope)) {
+        page.postMessage({ type: 'kaibao-progress', revision: self.KAIBAO_REVISION, done, total: requests.length });
+      }
+    }
+  }
+  report();
+  try {
+    await Promise.all(requests.map(async request => {
+      await cache.add(request);
+      done++;
+      report();
+    }));
+  } catch (error) {
+    await caches.delete(cacheName);
+    throw error;
+  }
+}
+
+self.addEventListener('install', event => {
+  event.waitUntil(cacheRelease().then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(keys

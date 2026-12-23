@@ -413,6 +413,36 @@ dialog section { padding-block: 14px; }
 dialog section + section { border-top: 1px solid var(--line); }
 .dialog-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
 .dialog-actions .button, #install { min-height: 50px; flex: 1; font-size: 16px; }
+#update-dialog {
+  margin: auto;
+  width: min(376px, 100% - 36px);
+  padding: 24px 22px 20px;
+  border-radius: 24px;
+  max-height: calc(100dvh - var(--top) - var(--bottom) - 24px);
+}
+.update-heading { display: flex; align-items: center; gap: 14px; }
+.update-heading img { border-radius: 12px; }
+#update-title:focus { outline: none; }
+#update-release { display: block; color: var(--accent); font-size: 14px; margin-top: 4px; }
+#update-description { margin-top: 16px; }
+#update-transfer { margin-top: 14px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+#update-percent { color: var(--accent); }
+#update-progress {
+  display: block;
+  width: 100%;
+  height: 9px;
+  margin-bottom: 8px;
+  accent-color: var(--accent);
+  border: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--soft);
+}
+#update-progress[value] { appearance: none; }
+#update-progress::-webkit-progress-bar { background: var(--soft); }
+#update-progress::-webkit-progress-value { background: var(--accent); border-radius: 10px; }
+#update-progress::-moz-progress-bar { background: var(--accent); border-radius: 10px; }
+#update-dialog .button { padding-inline: 10px; }
 #install { width: 100%; margin-top: 12px; }
 .file-preview { width: 960px; }
 .preview-content { margin-top: 12px; }

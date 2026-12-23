@@ -176,6 +176,24 @@
       <button type="button" class="button primary" id="destination-submit">移动到这里</button>
     </div>
   </dialog>
+  <dialog id="update-dialog" aria-labelledby="update-title" aria-describedby="update-description">
+    <div class="update-heading">
+      <img src="./assets/icon-192.png" width="48" height="48" alt="">
+      <div>
+        <h2 id="update-title" tabindex="-1" autofocus></h2>
+        <span id="update-release"></span>
+      </div>
+    </div>
+    <p id="update-description" role="status"></p>
+    <div id="update-transfer" hidden>
+      <progress id="update-progress" max="100" aria-label="更新下载进度"></progress>
+      <div class="update-row"><span id="update-amount"></span><strong id="update-percent"></strong></div>
+    </div>
+    <div class="dialog-actions">
+      <button class="button subtle" id="update-later" type="button">稍后再说</button>
+      <button class="button primary" id="update-confirm" type="button">立即更新</button>
+    </div>
+  </dialog>
   <dialog id="settings-dialog" aria-labelledby="settings-title">
     <div class="dialog-head"><h2 id="settings-title">设置</h2><form method="dialog"><button class="button round" aria-label="关闭设置"><svg aria-hidden="true"><use href="#cross"/></svg></button></form></div>
     <section>
