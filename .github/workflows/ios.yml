@@ -2,6 +2,14 @@ name: Build iOS IPA
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: macOS 构建机
+        type: choice
+        options:
+          - macos-26-intel
+          - macos-26
+        default: macos-26-intel
   push:
     tags: ['v*']
 
@@ -10,7 +18,7 @@ permissions:
 
 jobs:
   ios:
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 25
     defaults:
       run:

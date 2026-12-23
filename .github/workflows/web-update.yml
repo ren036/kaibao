@@ -12,6 +12,7 @@ on:
       - 'assets/**'
       - 'vendor/**'
       - '.github/ios/**'
+      - '.github/workflows/ios.yml'
       - '.github/workflows/web-update.yml'
 
 permissions:
