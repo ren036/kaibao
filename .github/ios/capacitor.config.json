@@ -1,5 +1,12 @@
 {
   "appId": "com.ren036.kaibao",
   "appName": "开包",
-  "webDir": "www"
+  "webDir": "www",
+  "plugins": {
+    "LiveUpdate": {
+      "readyTimeout": 15000,
+      "autoBlockRolledBackBundles": true,
+      "autoDeleteBundles": true
+    }
+  }
 }

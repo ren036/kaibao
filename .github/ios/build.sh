@@ -24,7 +24,8 @@ app=build/Build/Products/Release-iphoneos/App.app
 plutil -lint "$app/Info.plist"
 test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.ren036.kaibao
 xcrun lipo "$app/App" -verify_arch arm64
-for file in index.html worker.js save.js vendor/libarchive.wasm vendor/pdf/pdf.worker.min.js; do
+grep -q '"LiveUpdatePlugin"' "$app/capacitor.config.json"
+for file in index.html worker.js save.js updates.js version.js vendor/libarchive.wasm vendor/pdf/pdf.worker.min.js; do
   test -s "$app/public/$file"
 done
 

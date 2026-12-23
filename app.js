@@ -349,6 +349,9 @@ install.addEventListener('click', async () => {
 
 if (isNativeIOS) {
   get('offline-note').textContent = '离线资源已内置，断网后也能解压。';
+  import('./updates.js').then(({ startUpdates }) => startUpdates()).catch(() => {
+    get('offline-note').textContent = '可离线使用。更新组件启动失败，请重新打开应用。';
+  });
 } else if ('serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('./sw.js').then(() => navigator.serviceWorker.ready).then(() => {
     get('offline-note').textContent = '离线资源已就绪，断网后也能解压。';

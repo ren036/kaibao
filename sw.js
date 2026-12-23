@@ -1,5 +1,5 @@
 const prefix = 'kaibao:' + self.registration.scope + ':';
-const cacheName = prefix + '5';
+const cacheName = prefix + '6';
 const files = [
   './', './style.css', './app.js', './worker.js', './dzip.js', './zip-export.js',
   './preview.js', './pdf-preview.js', './save.js',

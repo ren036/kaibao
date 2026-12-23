@@ -1,0 +1,64 @@
+name: Publish iOS web update
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '*.js'
+      - '*.css'
+      - 'index.html'
+      - 'manifest.webmanifest'
+      - 'assets/**'
+      - 'vendor/**'
+      - '.github/ios/**'
+      - '.github/workflows/web-update.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-ios-web
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Prepare offline bundle
+        working-directory: .github/ios
+        run: |
+          tag=$(node prepare-web.mjs)
+          echo "WEB_TAG=$tag" >> "$GITHUB_ENV"
+          cd www
+          for file in *.js; do node --check "$file"; done
+          zip -qr "$RUNNER_TEMP/Kaibao-web.zip" .
+          unzip -tq "$RUNNER_TEMP/Kaibao-web.zip"
+          sha256sum "$RUNNER_TEMP/Kaibao-web.zip"
+      - name: Publish verified package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "A newer main commit exists, skipping this run."
+            exit 0
+          fi
+          if gh release view "$WEB_TAG" --json isDraft --jq '.isDraft' | grep -qx false; then
+            echo "This revision has already been published."
+            exit 0
+          fi
+          gh release create "$WEB_TAG" "$RUNNER_TEMP/Kaibao-web.zip" \
+            --target "$GITHUB_SHA" --latest \
+            --title "开包 · 网页资源 ${WEB_TAG%-*}" \
+            --notes "供支持热更新的开包 iOS 应用自动下载。IPA 安装包请前往 Actions → Build iOS IPA 获取。"

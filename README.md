@@ -51,6 +51,14 @@ git push origin v1.0.0
 
 安装后可在飞行模式下点「试用示例」，选择文件预览，再点「保存或分享」→「存储到文件」。也可以勾选多个文件，导出 ZIP 并重新打开核对内容。
 
+## iOS 热更新
+
+首次使用需要安装带热更新组件的 IPA。打开「开包」，在「离线可用」下方查看网页资源版本。启动时应用自动检查 GitHub Releases，也可以点「检查更新」。新包校验通过后，点「立即更新」并确认会关闭当前文件并重新加载，也可以等到下次彻底退出再打开。离线时仍能用本地版本解压。
+
+推送网页代码、资源或 iOS 构建配置到 `main` 时，[Publish iOS web update](.github/workflows/web-update.yml) 会在 Linux 上生成并发布 `Kaibao-web.zip`。也可以选择 `main` 手动运行。版本号 R 取自完整 Git 历史的提交计数。发布工作流使用仓库自带的 `GITHUB_TOKEN`，需要允许写入仓库内容。请保留热更新包为 GitHub 上的 Latest Release。
+
+应用从 `ren036/kaibao` 读取最新发布信息，校验构建配置指纹和 GitHub 提供的 SHA-256。改动原生配置、依赖锁文件或原生构建脚本时，需要重打 IPA。网页启动后若在前台 15 秒内未完成初始化，原生插件会退回 IPA 内置版本，并跳过这个故障包。可将修复提交到 `main` 发布新版本。热更新不延长 iOS 签名有效期。
+
 ## 开源依赖
 
 - [zip.js 2.8.21](https://github.com/gildas-lormeau/zip.js) 读取 ZIP 和未加密的 UA DZIP 数据。

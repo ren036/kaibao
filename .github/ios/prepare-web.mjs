@@ -1,8 +1,11 @@
-import { cpSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { cpSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const root = join(import.meta.dirname, '../..');
 const web = join(import.meta.dirname, 'www');
+rmSync(web, { recursive: true, force: true });
 mkdirSync(web, { recursive: true });
 
 // Only ship the app and its offline resources, never the repository or build tools.
@@ -23,3 +26,15 @@ for (const module of ['pdf.min', 'pdf.worker.min']) {
   source = source.replace(module + '.mjs', module + '.js');
 }
 writeFileSync(preview, source);
+
+// Both workflows check out full history, so the same commit has the same revision.
+const revision = Number(execFileSync('git', ['rev-list', '--count', 'HEAD'], { cwd: root }));
+const fingerprint = createHash('sha256');
+for (const file of ['capacitor.config.json', 'package-lock.json', 'build.sh']) {
+  fingerprint.update(readFileSync(join(import.meta.dirname, file), 'utf8').replaceAll('\r\n', '\n'));
+}
+const runtime = fingerprint.digest('hex').slice(0, 16);
+const tag = `web-r${revision}-${runtime}`;
+writeFileSync(join(web, 'version.js'), `export const version = ${JSON.stringify({ revision, runtime })};\n`);
+cpSync(join(import.meta.dirname, 'updates.js'), join(web, 'updates.js'));
+console.log(tag);
