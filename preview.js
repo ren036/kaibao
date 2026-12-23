@@ -1,3 +1,5 @@
+import { bindSaveLink } from './save.js';
+
 const types = new Map([
   ['mp4', ['video', 'video/mp4']], ['m4v', ['video', 'video/mp4']],
   ['webm', ['video', 'video/webm']], ['mov', ['video', 'video/quicktime']],
@@ -49,6 +51,7 @@ export function createFilePreview(dialog) {
     current = null;
     content.replaceChildren();
     save.removeAttribute('href');
+    save.onclick = null;
   });
 
   return async ({ blob, name }) => {
@@ -66,7 +69,7 @@ export function createFilePreview(dialog) {
     content.replaceChildren();
     status.textContent = '正在读取预览…';
     nameLabel.textContent = name;
-    save.download = name;
+    bindSaveLink(save, blob, name, status);
     save.href = objectUrl(blob.slice(0, blob.size, 'application/octet-stream'));
     if (!dialog.open) dialog.showModal();
 

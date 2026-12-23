@@ -1,8 +1,8 @@
 const prefix = 'kaibao:' + self.registration.scope + ':';
-const cacheName = prefix + '4';
+const cacheName = prefix + '5';
 const files = [
   './', './style.css', './app.js', './worker.js', './dzip.js', './zip-export.js',
-  './preview.js', './pdf-preview.js',
+  './preview.js', './pdf-preview.js', './save.js',
   './manifest.webmanifest', './assets/icon-192.png', './assets/icon-512.png', './assets/archive.png',
   './assets/example.zip', './vendor/libarchive.js', './vendor/libarchive.wasm', './vendor/zip.js',
   './vendor/pdf/pdf.min.mjs', './vendor/pdf/pdf.worker.min.mjs', './vendor/pdf/font-data.zip',

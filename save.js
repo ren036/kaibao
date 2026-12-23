@@ -1,0 +1,55 @@
+export const isNativeIOS = location.protocol === 'capacitor:';
+
+// Bound each bridge message independently of the size of the extracted file.
+const chunkSize = 768 * 1024;
+
+function readBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.slice(reader.result.indexOf(',') + 1));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function shareOnIOS(blob, name) {
+  const { Filesystem, Share } = window.Capacitor.Plugins;
+  const folder = 'kaibao-' + crypto.getRandomValues(new Uint32Array(4)).join('-');
+  const filename = name.replace(/[\\/:\u0000-\u001f]/g, '_');
+  if (!filename || filename === '.' || filename === '..') throw new Error('无效文件名');
+  const file = { directory: 'CACHE', path: folder + '/' + filename };
+  try {
+    const first = await readBase64(blob.slice(0, chunkSize));
+    const { uri } = await Filesystem.writeFile({ ...file, recursive: true, data: first });
+    for (let offset = chunkSize; offset < blob.size; offset += chunkSize) {
+      const data = await readBase64(blob.slice(offset, offset + chunkSize));
+      await Filesystem.appendFile({ ...file, data });
+    }
+    await Share.share({ files: [uri] });
+  } finally {
+    await Filesystem.rmdir({ directory: 'CACHE', path: folder, recursive: true }).catch(() => {});
+  }
+}
+
+export function bindSaveLink(link, blob, name, status) {
+  link.download = name;
+  if (!isNativeIOS) return;
+  link.textContent = '保存或分享';
+  const save = async event => {
+    event.preventDefault();
+    if (link.hasAttribute('aria-busy')) return;
+    link.setAttribute('aria-busy', 'true');
+    link.textContent = '正在准备文件…';
+    try {
+      await shareOnIOS(blob, name);
+    } catch (error) {
+      if (link.onclick === save && error.message !== 'Share canceled') {
+        status.textContent = '无法保存文件，请检查可用空间后重试。';
+      }
+    } finally {
+      link.removeAttribute('aria-busy');
+      link.textContent = '保存或分享';
+    }
+  };
+  link.onclick = save;
+}

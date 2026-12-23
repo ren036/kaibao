@@ -35,6 +35,22 @@ python -m http.server 8765 --bind 127.0.0.1
 
 安装条件和浏览器入口见 [MDN 的 PWA 安装指南](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable)。
 
+## 用 GitHub Actions 构建 iOS 安装包
+
+工作流位于 [.github/workflows/ios.yml](.github/workflows/ios.yml)。应用名为「开包」，标识为 `com.ren036.kaibao`。GitHub 的 macOS 运行器通过 Capacitor 和 Xcode 编译真机版，构建无签名 IPA 无需配置 Apple 证书或密钥。
+
+- **手动构建**　工作流合入默认分支后，在 GitHub 仓库选择 **Actions → Build iOS IPA → Run workflow**，选好分支后运行。
+- **自动构建**　推送以 `v` 开头的版本标签即可触发。在准备发布的提交上执行以下命令，每次使用新的版本号。
+
+~~~shell
+git tag v1.0.0
+git push origin v1.0.0
+~~~
+
+登录 GitHub，在成功的运行页面底部 **Artifacts** 下载 `Kaibao-unsigned.ipa`，文件保留 7 天。用 Sideloadly 等工具签名后安装到 iPhone。更新时使用相同的签名账号和应用标识。
+
+安装后可在飞行模式下点「试用示例」，选择文件预览，再点「保存或分享」→「存储到文件」。也可以勾选多个文件，导出 ZIP 并重新打开核对内容。
+
 ## 开源依赖
 
 - [zip.js 2.8.21](https://github.com/gildas-lormeau/zip.js) 读取 ZIP 和未加密的 UA DZIP 数据。

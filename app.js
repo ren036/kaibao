@@ -1,4 +1,5 @@
 import { createFilePreview, previewType } from './preview.js';
+import { bindSaveLink, isNativeIOS } from './save.js';
 
 const get = id => document.getElementById(id);
 const fileInput = get('file');
@@ -21,7 +22,6 @@ let selected = new Set();
 let locked = false;
 let visible = PAGE_LENGTH;
 let archiveNote = '';
-let downloadUrl;
 let shareFile;
 
 function formatBytes(size) {
@@ -157,15 +157,24 @@ function showContents(data, view = {}) {
   renderFiles();
 }
 
+saveDialog.addEventListener('close', () => {
+  if (saveDialog.open) return;
+  const link = get('save-file');
+  URL.revokeObjectURL(link.href);
+  link.removeAttribute('href');
+  link.onclick = null;
+  shareFile = null;
+});
+
 function showSave({ blob, name }) {
   const link = get('save-file');
-  if (downloadUrl) URL.revokeObjectURL(downloadUrl);
-  downloadUrl = URL.createObjectURL(blob);
-  shareFile = new File([blob], name, { type: blob.type || 'application/octet-stream' });
-  link.href = downloadUrl;
-  link.download = name;
+  link.href = URL.createObjectURL(blob);
+  bindSaveLink(link, blob, name, get('share-result'));
   get('save-name').textContent = name + ' · ' + formatBytes(blob.size);
-  get('share-file').hidden = !navigator.canShare?.({ files: [shareFile] });
+  if (!isNativeIOS) {
+    shareFile = new File([blob], name, { type: blob.type || 'application/octet-stream' });
+    get('share-file').hidden = !navigator.canShare?.({ files: [shareFile] });
+  }
   get('share-result').textContent = '';
   saveDialog.showModal();
 }
@@ -228,7 +237,7 @@ function workerFailed() {
   setLocked(false);
   contents.hidden = true;
   dropzone.hidden = false;
-  message('解压组件无法启动。请使用现代浏览器，通过 HTTPS 或本机 localhost 打开应用。', true);
+  message(isNativeIOS ? '解压组件无法启动，请重新打开应用。' : '解压组件无法启动。请使用现代浏览器，通过 HTTPS 或本机 localhost 打开应用。', true);
 }
 
 function requestWorker(payload, loadingText) {
@@ -309,7 +318,7 @@ get('share-file').addEventListener('click', async () => {
 let installEvent;
 const install = get('install');
 const isInstalled = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-install.hidden = isInstalled();
+install.hidden = isNativeIOS || isInstalled();
 window.addEventListener('beforeinstallprompt', event => {
   event.preventDefault();
   installEvent = event;
@@ -338,7 +347,9 @@ install.addEventListener('click', async () => {
   get('install-dialog').showModal();
 });
 
-if ('serviceWorker' in navigator && window.isSecureContext) {
+if (isNativeIOS) {
+  get('offline-note').textContent = '离线资源已内置，断网后也能解压。';
+} else if ('serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('./sw.js').then(() => navigator.serviceWorker.ready).then(() => {
     get('offline-note').textContent = '离线资源已就绪，断网后也能解压。';
   }).catch(() => {
