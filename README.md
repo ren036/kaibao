@@ -35,6 +35,14 @@ python -m http.server 8765 --bind 127.0.0.1
 
 安装条件和浏览器入口见 [MDN 的 PWA 安装指南](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable)。
 
+## 网页版和 PWA 更新
+
+在「离线可用」下方查看当前页面的资源版本，点「检查更新」可立即检查。打开页面、切回前台或恢复网络时会自动检查，持续使用时每 30 分钟检查一次。新版缓存完成后，页面顶部和版本卡片会出现「立即更新」。确认后会刷新页面并关闭当前文件，也可以继续使用，等下次打开时生效。
+
+首次从旧版升级时，联网打开站点，等待离线资源下载完成，再刷新一次。旧页面本身没有版本卡片。
+
+本站直接部署静态文件。每次发布网页改动时，同一提交中将 [web-version.js](web-version.js) 的 `KAIBAO_REVISION` 改为更大的整数。在线性 `main` 上可用 `git rev-list --count HEAD` 的结果加一，与本次 iOS 网页资源编号保持一致。页面和 Service Worker 共用这个编号，若有新增离线文件，还要加入 [sw.js](sw.js) 的资源列表。
+
 ## 用 GitHub Actions 构建 iOS 安装包
 
 工作流位于 [.github/workflows/ios.yml](.github/workflows/ios.yml)。应用名为「开包」，标识为 `com.ren036.kaibao`。GitHub 的 macOS 运行器通过 Capacitor 和 Xcode 编译真机版，构建无签名 IPA 无需配置 Apple 证书或密钥。

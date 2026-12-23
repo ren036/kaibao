@@ -137,6 +137,24 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 .shield::after { content: ""; position: absolute; width: 6px; height: 4px; top: 3px; left: 2px; border: solid; border-width: 0 0 1.5px 1.5px; transform: rotate(-45deg); }
 .offline-card h2 { font-size: 16px; }
 .offline-card p { margin-top: 3px; }
+#updates .card-heading { flex-wrap: wrap; gap: 4px; }
+#update-version { font-size: 17px; }
+#update-action { background: #eee8fa; }
+#update-action:hover:not(:disabled) { background: #e5dcfb; }
+.update-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 10px 12px 10px 18px;
+  background: var(--paper);
+  border: 1px solid #d8cdf5;
+  border-radius: 16px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--accent-hover);
+}
 .contents { margin-top: 16px; }
 .archive-back { margin-bottom: 6px; }
 .archive-summary { justify-content: start; padding: 11px; background: #f3effa; border-radius: 12px; }

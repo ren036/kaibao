@@ -352,12 +352,8 @@ if (isNativeIOS) {
   import('./updates.js').then(({ startUpdates }) => startUpdates()).catch(() => {
     get('offline-note').textContent = '可离线使用。更新组件启动失败，请重新打开应用。';
   });
-} else if ('serviceWorker' in navigator && window.isSecureContext) {
-  navigator.serviceWorker.register('./sw.js').then(() => navigator.serviceWorker.ready).then(() => {
-    get('offline-note').textContent = '离线资源已就绪，断网后也能解压。';
-  }).catch(() => {
-    get('offline-note').textContent = '当前浏览器未能缓存离线资源。';
-  });
 } else {
-  get('offline-note').textContent = '通过 HTTPS 打开应用即可缓存离线资源。';
+  import('./web-updates.js').catch(() => {
+    get('offline-note').textContent = '更新组件加载失败，请联网后刷新页面。';
+  });
 }
