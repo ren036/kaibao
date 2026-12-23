@@ -12,13 +12,13 @@ function readBase64(blob) {
   });
 }
 
-export async function writeBlob(file, blob, signal) {
+export async function writeBlob(file, blob, signal, append = false) {
   const { Filesystem } = window.Capacitor.Plugins;
   let uri;
   for (let offset = 0; offset < blob.size || offset === 0; offset += chunkSize) {
     if (signal?.aborted) throw signal.reason;
     const data = await readBase64(blob.slice(offset, offset + chunkSize));
-    if (offset === 0) {
+    if (!append && offset === 0) {
       ({ uri } = await Filesystem.writeFile({ ...file, recursive: true, data }));
     } else {
       await Filesystem.appendFile({ ...file, data });

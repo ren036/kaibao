@@ -274,3 +274,91 @@ test('iOS batch save uses one share sheet and clears its temporary copies on fai
   assert.equal(shared.length, 1);
   assert.equal(cleanup, 2);
 });
+
+async function mixedDzip(content, password) {
+  const module = await import('../vendor/zip.js');
+  const zip = globalThis.zip ?? module.default;
+  const writer = new zip.ZipWriter(new zip.Uint8ArrayWriter(), { useWebWorkers: false });
+  await writer.add('片段.mp4', new zip.Uint8ArrayReader(content), { password, level: 0 });
+  const bytes = Buffer.from(await writer.close());
+  bytes.write('UA', 0); // PK central directory, UA local header, nonstandard trailer.
+  return Buffer.concat([bytes, Buffer.alloc(97)]);
+}
+
+async function compatDevice(bytes, name) {
+  const { bridge, data, fs } = device();
+  const item = { id: '1-2-3-4', name: '测试.dzip', path: '/测试.dzip', parent: '', depth: 0, size: bytes.length };
+  const path = 'Application Support/Kaibao/objects/' + item.id;
+  bridge.index = JSON.stringify({ items: [item], receipts: [] });
+  data.set(path, bytes);
+  bridge.addListener = () => ({ remove() {} });
+  bridge.extract = async () => ({ data: JSON.stringify({ error: 'Invalid' }) });
+  const store = await import('../library-store.js?compat-' + name);
+  const controller = new AbortController();
+  const stages = [];
+  const extract = (prompt = () => assert.fail('unexpected password prompt')) =>
+    store.extractNative(archivePlan(item, [item]), [item], controller.signal, prompt,
+      (done, total, stage) => stages.push(stage || [done, total]), () => stages.push('saving'));
+  return { data, fs, bridge, store, controller, stages, extract };
+}
+
+test('iOS retries mixed DZIP records, prompts only for encryption and streams to a sibling folder', async () => {
+  const content = Buffer.alloc(1400000, 67);
+  const bytes = await mixedDzip(content, '密码');
+  const original = Buffer.from(bytes);
+  const { store, data, extract, stages, fs } = await compatDevice(bytes, 'aes');
+  const read = fs.readFile;
+  let maxRead = 0;
+  fs.readFile = options => {
+    maxRead = Math.max(maxRead, options.length);
+    return read(options);
+  };
+  assert.equal(await extract(() => null), null);
+  assert.equal(data.size, 1);
+  const attempts = [];
+  const result = await extract(({ retry }) => {
+    attempts.push(retry);
+    assert.ok(attempts.length <= 2);
+    return retry ? '密码' : 'wrong';
+  });
+  assert.deepEqual(attempts, [false, true]);
+  assert.deepEqual(stages.slice(-2), [[content.length, content.length], 'saving']);
+  assert.equal(result.format, 'DZIP');
+  assert.equal(result.output.name, '测试');
+  assert.deepEqual((await store.listItems(null)).map(item => item.name), ['测试.dzip', '测试']);
+  const [video] = await store.listItems(result.output);
+  assert.equal(video.media, '.mp4');
+  assert.deepEqual(Buffer.from(await (await store.readFile(video)).arrayBuffer()), content);
+  assert.deepEqual(bytes, original);
+  assert.ok(maxRead <= 768 * 1024);
+});
+
+test('iOS DZIP compatibility rolls back corrupt data, cancellation and failed writes', async () => {
+  const bytes = await mixedDzip(Buffer.alloc(1400000, 42));
+  const { data, fs, bridge, controller, extract } = await compatDevice(bytes, 'rollback');
+  const initial = bridge.index;
+  bytes[250] ^= 1;
+  await assert.rejects(extract(), /校验/);
+  assert.equal(data.size, 1);
+  bytes[250] ^= 1;
+  const append = fs.appendFile;
+  fs.appendFile = async () => { throw new Error('disk full'); };
+  await assert.rejects(extract(), /disk full/);
+  assert.equal(data.size, 1);
+  fs.appendFile = async options => { await append(options); controller.abort(); };
+  await assert.rejects(extract(), { name: 'AbortError' });
+  assert.equal(data.size, 1);
+  assert.equal(bridge.index, initial);
+});
+
+test('iOS DZIP distinguishes missing footer from memory and storage failures', async () => {
+  const bytes = Buffer.from('UA\x03\x04truncated');
+  const { bridge, extract, stages } = await compatDevice(bytes, 'bad');
+  await assert.rejects(extract(), /结束记录/);
+  stages.length = 0;
+  for (const [error, reason] of [['Memory', /内存/], ['Storage', /存储空间/]]) {
+    bridge.extract = async () => ({ data: JSON.stringify({ error }) });
+    await assert.rejects(extract(), reason);
+  }
+  assert.deepEqual(stages, [[0, 0], [0, 0]]);
+});

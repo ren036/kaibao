@@ -1,27 +1,15 @@
 import { decodeUaDzip, extractRedDzip, readRedDzip } from './dzip.js';
-import { archiveBase, archiveSignature, archiveTypo, archiveExtension, extensionNotice, headerLength, isTar,
+import { archiveBase, archiveSignature, archiveTypo, archiveExtension, extensionNotice, headerLength, isTar, safePath,
   maxInput as MAX_INPUT, maxOutput as MAX_OUTPUT,
   maxEntries as MAX_ENTRIES, passwordError, sizeError } from './formats.js';
 import { decodeExtra, sevenZip } from './decoders.js';
 import { checkMemory, isMemoryError, memoryError, memoryMessage } from './memory.js';
 
-const MAX_PATH = 1024;
 const EMPTY = new Uint8Array();
 const encryptedError = () => new Error('此格式的加密方式暂不支持。');
 class UnreadableArchive extends Error {}
 const damaged = () => new UnreadableArchive('压缩包无法读取。它可能已损坏、受密码保护，或使用了暂不支持的压缩方式。');
 let engine;
-
-function safePath(raw) {
-  const normalized = raw.replaceAll('\\', '/').replace(/^(?:\.\/)+/, '').replace(/\/+$/, '');
-  if (normalized.length > MAX_PATH) return null;
-  const parts = normalized.split('/');
-  const invalid = parts.some(part => (
-    !part || part === '.' || part === '..' || /[\x00-\x1f\x7f<>:"|?*]|[ .]$/.test(part) ||
-    /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(part)
-  ));
-  return invalid ? null : normalized;
-}
 
 function identify(bytes, name) {
   if (bytes.length < 4) throw damaged();

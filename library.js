@@ -381,9 +381,9 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
       title.textContent = '正在取消…';
       controller.abort();
     };
-    const progress = (done, total) => {
+    const progress = (done, total, stage) => {
       if (signal.aborted) return;
-      title.textContent = done || total ? '正在解压' : '正在读取压缩包…';
+      title.textContent = stage || (done || total ? '正在解压' : '正在读取压缩包…');
       detail.textContent = total ? formatBytes(done) + ' / ' + formatBytes(total) : done ? '已处理 ' + formatBytes(done) : '正在检查文件和存储空间';
       if (total) bar.value = Math.min(100, done / total * 100);
       else bar.removeAttribute('value');

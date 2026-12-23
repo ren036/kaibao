@@ -7,6 +7,17 @@ export const maxEntries = 10000;
 export const passwordError = () => new Error('PASSWORD');
 export const sizeError = () => new RangeError('解压结果超过 192 MiB，请在电脑上解压。');
 
+export function safePath(raw) {
+  const normalized = raw.replaceAll('\\', '/').replace(/^(?:\.\/)+/, '').replace(/\/+$/, '');
+  if (normalized.length > 1024) return null;
+  const parts = normalized.split('/');
+  const invalid = parts.some(part => (
+    !part || part === '.' || part === '..' || /[\x00-\x1f\x7f<>:"|?*]|[ .]$/.test(part) ||
+    /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(part)
+  ));
+  return invalid ? null : normalized;
+}
+
 // A spelling hint makes the entry tappable. Only the decoder determines its format.
 export function archiveTypo(name) {
   const ext = name.match(/\.([a-z0-9]{2,6})$/i)?.[1].toLowerCase();

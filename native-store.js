@@ -1,6 +1,7 @@
 import { writeBlob } from './save.js';
 
 const directory = 'LIBRARY';
+const readStep = 768 * 1024;
 const objects = 'Application Support/Kaibao/objects';
 const media = /\.(mp4|m4v|webm|mov|mp3|m4a|aac|wav|flac|ogg|opus)$/i;
 const validId = /^\d+(?:-\d+){3}(?:\.(?:mp4|m4v|webm|mov|mp3|m4a|aac|wav|flac|ogg|opus))?$/;
@@ -25,9 +26,44 @@ export function createNativeStore(legacy) {
     for (const id of ids) await Filesystem.deleteFile(object(id)).catch(() => {});
   }
 
+  async function readRange(item, signal, start, size) {
+    const result = new Uint8Array(size);
+    for (let offset = 0; offset < size; offset += readStep) {
+      if (signal?.aborted) throw signal.reason;
+      const length = Math.min(readStep, size - offset);
+      const { data } = await Filesystem.readFile({ ...object(filename(item)), offset: start + offset, length });
+      const bytes = atob(data);
+      if (bytes.length !== length) throw new Error('文件读取不完整。');
+      for (let i = 0; i < length; i++) result[offset + i] = bytes.charCodeAt(i);
+    }
+    return result;
+  }
+
   async function store(item, source, signal) {
     const target = object(filename(item));
-    if (source instanceof Blob) {
+    if (typeof source.writeTo === 'function') {
+      // Coalesce small decoder chunks into one bounded bridge message.
+      const buffer = new Uint8Array(Math.min(item.size, readStep));
+      let written = 0, pending = 0;
+      async function flush() {
+        await writeBlob(target, new Blob([buffer.subarray(0, pending)]), signal, written > 0);
+        written += pending;
+        pending = 0;
+      }
+      await source.writeTo(async bytes => {
+        if (signal?.aborted) throw signal.reason;
+        if (written + pending + bytes.length > item.size) throw new Error('解压数据超过目录中记录的大小。');
+        while (bytes.length) {
+          const n = Math.min(buffer.length - pending, bytes.length);
+          buffer.set(bytes.subarray(0, n), pending);
+          pending += n;
+          bytes = bytes.subarray(n);
+          if (pending === buffer.length) await flush();
+        }
+      });
+      if (written + pending !== item.size) throw new Error('解压数据不完整。');
+      if (pending || !written) await flush();
+    } else if (source instanceof Blob) {
       await writeBlob(target, source, signal);
       item.type = source.type;
     } else {
@@ -85,7 +121,7 @@ export function createNativeStore(legacy) {
     return ready;
   }
 
-  async function write(source, change, destination, signal, subtree, token) {
+  async function write(source, change, destination, signal, subtree, token, beforePublish) {
     await initialize();
     if (writing) throw new Error('正在保存文件，请稍后再试。');
     if (token && receipts.has(token)) return;
@@ -130,6 +166,7 @@ export function createNativeStore(legacy) {
         await store(item, data.get(item.id), signal);
       }
       if (signal?.aborted) throw signal.reason;
+      beforePublish?.();
       await publish(next, token);
     } catch (error) {
       await discard(staged);
@@ -176,18 +213,12 @@ export function createNativeStore(legacy) {
       await initialize();
       return [...records.values()].filter(item => item.parent === (parent?.path ?? ''));
     },
+    readRange,
     async read(item, signal, limit = item.size) {
       const chunks = [];
       const size = Math.min(item.size, limit);
-      const step = 768 * 1024;
-      for (let offset = 0; offset < size; offset += step) {
-        if (signal?.aborted) throw signal.reason;
-        const length = Math.min(step, size - offset);
-        const { data } = await Filesystem.readFile({ ...object(filename(item)), offset, length });
-        const bytes = atob(data);
-        if (bytes.length !== length) throw new Error('文件读取不完整。');
-        const chunk = new Uint8Array(length);
-        for (let i = 0; i < length; i++) chunk[i] = bytes.charCodeAt(i);
+      for (let offset = 0; offset < size; offset += readStep) {
+        const chunk = await readRange(item, signal, offset, Math.min(readStep, size - offset));
         chunks.push(new Blob([chunk]));
       }
       return new File(chunks, item.name, { type: item.type || '' });

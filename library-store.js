@@ -190,8 +190,8 @@ export async function importFile(parent, files, { shared = false, token } = {}) 
   return folder || records[0];
 }
 
-// Only metadata crosses the native bridge. A failed catalog commit must also
-// discard objects which the decoder finished before returning to JavaScript.
+// The native engine returns metadata for staged files. A failed catalog
+// commit must also discard those objects.
 export async function extractNative(plan, siblings, signal, passwordPrompt, progress, saving) {
   const { name, source, split, size, volumes } = plan;
   const header = new Uint8Array(Math.min(size, headerLength));
@@ -235,6 +235,19 @@ export async function extractNative(plan, siblings, signal, passwordPrompt, prog
       }
     }
     if (signal.aborted) throw signal.reason;
+    // Older iOS engines reject some DZIP directory layouts before they can
+    // report whether a password is needed. Retry only single-volume ZIP data.
+    if (!split && !password && result.error === 'Invalid' &&
+        (format === 'DZIP' || (format === 'ZIP' && /\.dzip$/i.test(name)))) {
+      const { extractCompatibleZip } = await import('./zip-compat.js');
+      progress(0, 0, '正在检查兼容格式…');
+      const retry = await extractCompatibleZip({
+        source, format, signal, prompt: passwordPrompt, progress,
+        read: (offset, length) => native.readRange(source, signal, offset, length),
+        save: files => saveFolder(source, siblings, files, signal, false, saving)
+      });
+      return retry && { ...retry, notice: extensionNotice(name, format) };
+    }
     // Some older RAR archives report a corrupt header for an incorrect password.
     if (result.error === 'Invalid' && password && format === 'RAR') result.error = 'Password';
     switch (result.error) {
@@ -252,12 +265,15 @@ export async function extractNative(plan, siblings, signal, passwordPrompt, prog
       case 'Write': throw new Error('文件写入失败，请检查设备存储空间。');
       default:
         if (size <= maxInput && !password) return undefined;
+        if (/\.dzip$/i.test(name)) {
+          throw new Error('已识别为 ' + format + '，' + (password ? '密码或数据校验失败。' : '读取归档结构失败，无法确认是否需要密码。'));
+        }
         throw new Error('无法完整解压，请检查压缩包是否损坏、密码是否正确或分卷是否齐全。');
     }
   }
 }
 
-export async function saveFolder(source, siblings, files, signal, staged = false) {
+export async function saveFolder(source, siblings, files, signal, staged = false, beforePublish) {
   const base = archiveBase(source.name).replace(/[ .]+$/, '') || '解压文件';
   const folder = makeItem(source.parent, uniqueName(siblings, base), true, source.depth + 1);
   folder.source = source.id;
@@ -291,7 +307,7 @@ export async function saveFolder(source, siblings, files, signal, staged = false
   await write(source, (items, blobs) => {
     for (const item of tree.values()) items.add(item);
     for (const [id, blob] of data) blobs.add(blob, id);
-  }, null, signal);
+  }, null, signal, false, undefined, beforePublish);
   return folder;
 }
 
