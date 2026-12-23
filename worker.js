@@ -356,6 +356,9 @@ self.addEventListener('message', async ({ data }) => {
       case 'extract':
         result = await extract(data.indexes);
         break;
+      case 'preview':
+        result = await extract([data.index], false);
+        break;
       default:
         return;
     }

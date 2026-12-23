@@ -4,6 +4,8 @@
 
 压缩包里还有压缩包时，点文件旁的「打开内层」即可继续解压。「返回上一层」保留该层的搜索和勾选状态。
 
+视频和音频旁的「播放」以及图片、PDF、文本旁的「预览」都在页面内打开。也可以直接通过「选择文件」打开这些文件。页面支持 MP4、WebM、MOV、MP3、M4A、WAV、常见图片、PDF、TXT、Markdown、CSV、JSON 等。视频和音频能否播放由浏览器的编解码支持决定。PDF 预览最多 64 MiB，较大的文本显示前 512 KiB。HTML 和 SVG 以纯文本显示。
+
 ## 支持的格式
 
 | 格式 | 支持范围 |
@@ -37,6 +39,7 @@ python -m http.server 8765 --bind 127.0.0.1
 
 - [zip.js 2.8.21](https://github.com/gildas-lormeau/zip.js) 读取 ZIP 和未加密的 UA DZIP 数据。
 - [libarchive.js 2.0.2](https://github.com/nika-begiashvili/libarchivejs) 的 WebAssembly 组件读取 7z、RAR 和 TAR。
+- [PDF.js 6.5.438](https://github.com/mozilla/pdf.js) 在本地渲染 PDF 页面。
 - REDengine DZIP 的普通资源包布局参考 [Gibbed.RED](https://github.com/gibbed/Gibbed.RED)。
 
 依赖的许可证位于 vendor 目录。

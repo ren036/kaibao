@@ -1,3 +1,5 @@
+import { createFilePreview, previewType } from './preview.js';
+
 const get = id => document.getElementById(id);
 const fileInput = get('file');
 const dropzone = get('dropzone');
@@ -8,6 +10,7 @@ const selectAll = get('select-all');
 const list = get('files');
 const exportButton = get('export');
 const saveDialog = get('save-dialog');
+const showPreview = createFilePreview(get('preview-dialog'));
 const PAGE_LENGTH = 100;
 const archiveExtension = /\.(?:dzip|zip|7z|rar|tar|gz|gzip|tgz)$/i;
 const previousViews = [];
@@ -88,9 +91,17 @@ function makeRow(entry) {
     actions.className = 'file-actions';
     if (archiveExtension.test(entry.path)) {
       const button = fileAction('打开内层', entry, () => requestWorker({ action: 'nested', index: entry.index }, '正在打开内层压缩包…'));
-      button.classList.add('open-inner');
+      button.classList.add('file-primary-action');
       button.id = 'inner-' + entry.index;
       actions.append(button);
+    } else {
+      const type = previewType(entry.path);
+      if (type) {
+        const action = ['video', 'audio'].includes(type[0]) ? '播放' : '预览';
+        const button = fileAction(action, entry, () => requestWorker({ action: 'preview', index: entry.index }, '正在读取预览…'));
+        button.classList.add('file-primary-action');
+        actions.append(button);
+      }
     }
     actions.append(fileAction('提取', entry, () => extract([entry.index])));
     row.append(actions);
@@ -164,6 +175,10 @@ function startFile(file) {
     setLocked(false);
     return;
   }
+  if (previewType(file.name)) {
+    showPreview({ blob: file, name: file.name });
+    return;
+  }
   worker?.terminate();
   previousViews.length = 0;
   archiveNote = '';
@@ -199,6 +214,9 @@ function startFile(file) {
     } else if (data.kind === 'extract') {
       message(archiveNote ? archiveNote + '。' : '');
       showSave(data);
+    } else if (data.kind === 'preview') {
+      message(archiveNote ? archiveNote + '。' : '');
+      showPreview(data);
     }
   });
   worker.postMessage({ action: 'open', file });

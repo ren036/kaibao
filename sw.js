@@ -1,9 +1,14 @@
 const prefix = 'kaibao:' + self.registration.scope + ':';
-const cacheName = prefix + '3';
+const cacheName = prefix + '4';
 const files = [
   './', './style.css', './app.js', './worker.js', './dzip.js', './zip-export.js',
+  './preview.js', './pdf-preview.js',
   './manifest.webmanifest', './assets/icon-192.png', './assets/icon-512.png', './assets/archive.png',
-  './assets/example.zip', './vendor/libarchive.js', './vendor/libarchive.wasm', './vendor/zip.js'
+  './assets/example.zip', './vendor/libarchive.js', './vendor/libarchive.wasm', './vendor/zip.js',
+  './vendor/pdf/pdf.min.mjs', './vendor/pdf/pdf.worker.min.mjs', './vendor/pdf/font-data.zip',
+  './vendor/pdf/iccs/CGATS001Compat-v2-micro.icc',
+  './vendor/pdf/wasm/jbig2.wasm', './vendor/pdf/wasm/openjpeg.wasm', './vendor/pdf/wasm/qcms_bg.wasm',
+  './vendor/pdf/wasm/jbig2_nowasm_fallback.js', './vendor/pdf/wasm/openjpeg_nowasm_fallback.js'
 ];
 const resources = new Set(files.map(path => new URL(path, self.registration.scope).href));
 
