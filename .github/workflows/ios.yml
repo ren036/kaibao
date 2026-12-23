@@ -40,10 +40,22 @@ jobs:
           npx --no-install cap add ios --packagemanager SPM
       - name: Build and verify unsigned device IPA
         run: bash build.sh
-      - name: Upload IPA
+      - name: Package and verify Open In variant
+        run: |
+          mv "$RUNNER_TEMP/Kaibao-unsigned.ipa" "$RUNNER_TEMP/Kaibao-Full-unsigned.ipa"
+          python3 package-open-in.py "$RUNNER_TEMP/Kaibao-Full-unsigned.ipa" "$RUNNER_TEMP/Kaibao-OpenIn-unsigned.ipa"
+          shasum -a 256 "$RUNNER_TEMP"/Kaibao-{Full,OpenIn}-unsigned.ipa
+      - name: Upload full IPA with share extension
         uses: actions/upload-artifact@v7
         with:
-          path: ${{ runner.temp }}/Kaibao-unsigned.ipa
+          path: ${{ runner.temp }}/Kaibao-Full-unsigned.ipa
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload Open In IPA without share extension
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/Kaibao-OpenIn-unsigned.ipa
           archive: false
           if-no-files-found: error
           retention-days: 7
