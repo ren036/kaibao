@@ -150,7 +150,7 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
   }
 
   function view() {
-    return { current, visible, query: search.value, scroll: window.scrollY };
+    return { current, visible, query: search.value, scroll: screen.scrollTop };
   }
 
   function goToParent(index) {
@@ -229,7 +229,7 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
     renderPath();
     back.setAttribute('aria-label', current ? '返回上一层' : '返回首页');
     render(state.reveal);
-    window.scrollTo(0, state.scroll ?? 0);
+    screen.scrollTop = state.scroll ?? 0;
   }
 
   async function enter(folder) {
@@ -329,7 +329,7 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
   }
 
   function locateFolder(folder, notices = []) {
-    show({ current, scroll: window.scrollY, visible, reveal: folder.id }, items);
+    show({ current, scroll: screen.scrollTop, visible, reveal: folder.id }, items);
     message([...notices, '已解压到「' + folder.name + '」，点文件夹进入'].join('。'));
     const target = get('row-' + folder.id);
     target?.classList.add('located');
@@ -481,7 +481,7 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
     watcher = null;
     screen.hidden = true;
     get('dropzone').hidden = false;
-    window.scrollTo(0, 0);
+    get('dropzone').scrollTop = 0;
   };
   get('folder-more').onclick = () => {
     visible += pageSize;
