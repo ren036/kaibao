@@ -6,11 +6,13 @@ const MAX_INPUT = 128 * 1024 * 1024;
 const MAX_OUTPUT = 192 * 1024 * 1024;
 const MAX_ENTRIES = 10000;
 const MAX_PATH = 1024;
+const MAX_NESTED = 8;
 const EMPTY = new Uint8Array();
-const sizeError = () => new Error('解压结果超过 192 MiB，请减少所选文件或在电脑上解压。');
+const sizeError = () => new RangeError('解压结果超过 192 MiB，请减少所选文件或在电脑上解压。');
+const nestedSizeError = () => new RangeError('多层压缩包累计超过 192 MiB。可以保存内层压缩包，再单独打开。');
 const encryptedError = () => new Error('当前版本只支持提取无密码的压缩包。');
 const damaged = () => new Error('压缩包无法读取。它可能已损坏、受密码保护，或使用了暂不支持的压缩方式。');
-let state;
+const archives = [];
 let engine;
 let zipModule;
 
@@ -68,7 +70,7 @@ function gzipName(bytes, fallback) {
   return safePath(fallback.replace(/\.(?:gzip|gz)$/i, '')) || '解压文件';
 }
 
-async function unzipGzip(bytes) {
+async function unzipGzip(bytes, budget) {
   if (typeof DecompressionStream !== 'function') throw new Error('此浏览器版本无法解压 GZIP，请更新浏览器。');
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
   const reader = stream.getReader();
@@ -79,9 +81,9 @@ async function unzipGzip(bytes) {
       const { done, value } = await reader.read();
       if (done) break;
       length += value.byteLength;
-      if (length > MAX_OUTPUT) {
+      if (length > budget) {
         await reader.cancel();
-        throw sizeError();
+        throw budget < MAX_OUTPUT ? nestedSizeError() : sizeError();
       }
       chunks.push(value);
     }
@@ -193,9 +195,10 @@ async function readZipEntry(entry) {
   return output;
 }
 
-async function open(file) {
+async function readArchive(file, budget = MAX_OUTPUT) {
   if (!file.size) throw new Error('这个文件是空的。');
   if (file.size > MAX_INPUT) throw new Error('压缩包超过 128 MiB，请在电脑上解压。');
+  if (file.size > budget) throw nestedSizeError();
   let bytes = new Uint8Array(await file.arrayBuffer());
   let format = identify(bytes, file.name);
   let single;
@@ -210,9 +213,9 @@ async function open(file) {
     const name = gzipName(bytes, file.name);
     let blob;
     try {
-      blob = await unzipGzip(bytes);
+      blob = await unzipGzip(bytes, budget);
     } catch (error) {
-      if (error instanceof Error && error.message.startsWith('解压结果')) throw error;
+      if (error instanceof RangeError) throw error;
       if (typeof DecompressionStream !== 'function') throw error;
       throw damaged();
     }
@@ -266,12 +269,35 @@ async function open(file) {
   }
   if (!entries.size && encrypted) throw encryptedError();
 
-  state = { bytes, red, single, zipReader, entries, name: file.name };
-  const records = [...entries.values()].map(({ index, path, size, directory }) => ({ index, path, size, directory }));
-  return { format, entries: records, skipped, encrypted };
+  return {
+    bytes, red, single, zipReader, entries, format, skipped, encrypted,
+    name: file.name, size: file.size,
+    retainedSize: bytes?.buffer.byteLength ?? single.blob.size
+  };
 }
 
-async function extract(indexes) {
+function describeArchive() {
+  const { name, size, format, entries, skipped, encrypted } = archives.at(-1);
+  const records = [...entries.values()].map(({ index, path, size, directory }) => ({ index, path, size, directory }));
+  return { name, size, format, entries: records, skipped, encrypted, depth: archives.length - 1 };
+}
+
+async function openNested(index) {
+  if (archives.length > MAX_NESTED) throw new Error('已达到 8 层内层压缩包上限。可以保存当前压缩包，再单独打开。');
+  const entry = archives.at(-1).entries.get(index);
+  if (!entry || entry.directory) throw new Error('请选择内层压缩包。');
+  if (entry.size > MAX_INPUT) throw new Error('内层压缩包超过 128 MiB，请在电脑上解压。');
+  const budget = MAX_OUTPUT - archives.reduce((sum, archive) => sum + archive.retainedSize, 0);
+  if (entry.size > budget) throw nestedSizeError();
+
+  const { blob, name } = await extract([index], false);
+  const nested = await readArchive(new File([blob], name), budget);
+  archives.push(nested);
+  return { ...describeArchive(), parentIndex: index };
+}
+
+async function extract(indexes, reportProgress = true) {
+  const state = archives.at(-1);
   const entries = [...new Set(indexes)].map(index => state.entries.get(index));
   if (!entries.length || entries.some(entry => !entry)) throw new Error('请选择需要提取的文件。');
   const total = entries.reduce((sum, entry) => sum + entry.size, 0);
@@ -287,7 +313,7 @@ async function extract(indexes) {
     if (singleFile) file = new Blob([data], { type: 'application/octet-stream' });
     else zip.add(entry, data);
     remaining--;
-    if (performance.now() - lastUpdate > 110 || remaining === 0) {
+    if (reportProgress && (performance.now() - lastUpdate > 110 || remaining === 0)) {
       self.postMessage({ kind: 'progress', done: entries.length - remaining, total: entries.length });
       lastUpdate = performance.now();
     }
@@ -313,7 +339,26 @@ async function extract(indexes) {
 
 self.addEventListener('message', async ({ data }) => {
   try {
-    const result = data.action === 'open' ? await open(data.file) : await extract(data.indexes);
+    let result;
+    switch (data.action) {
+      case 'open':
+        archives.length = 0;
+        archives.push(await readArchive(data.file));
+        result = describeArchive();
+        break;
+      case 'nested':
+        result = await openNested(data.index);
+        break;
+      case 'back':
+        if (archives.length > 1) archives.pop();
+        result = describeArchive();
+        break;
+      case 'extract':
+        result = await extract(data.indexes);
+        break;
+      default:
+        return;
+    }
     self.postMessage({ kind: data.action, ...result });
   } catch (error) {
     // Keep engine diagnostics internal and expose the localized errors above.

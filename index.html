@@ -48,9 +48,10 @@
         </div>
         <div class="work-status" id="status" role="status" aria-live="polite"></div>
         <section class="contents" id="contents" aria-label="压缩包内容" hidden>
+          <button class="button text-button archive-back" id="back" type="button" hidden>返回上一层</button>
           <div class="archive-summary">
             <span class="file-icon package-icon" aria-hidden="true"></span>
-            <div class="archive-info"><h3 id="archive-name"></h3><p id="archive-meta"></p></div>
+            <div class="archive-info"><h3 id="archive-name" tabindex="-1"></h3><p id="archive-meta"></p></div>
             <button class="button text-button" id="change" type="button">换一个</button>
           </div>
           <div class="filter">

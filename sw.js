@@ -1,5 +1,5 @@
 const prefix = 'kaibao:' + self.registration.scope + ':';
-const cacheName = prefix + '2';
+const cacheName = prefix + '3';
 const files = [
   './', './style.css', './app.js', './worker.js', './dzip.js', './zip-export.js',
   './manifest.webmanifest', './assets/icon-192.png', './assets/icon-512.png', './assets/archive.png',
@@ -8,7 +8,8 @@ const files = [
 const resources = new Set(files.map(path => new URL(path, self.registration.scope).href));
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(files)).then(() => self.skipWaiting()));
+  const requests = files.map(file => new Request(new URL(file, self.registration.scope), { cache: 'reload' }));
+  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(requests)).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(keys

@@ -9,6 +9,8 @@ const list = get('files');
 const exportButton = get('export');
 const saveDialog = get('save-dialog');
 const PAGE_LENGTH = 100;
+const archiveExtension = /\.(?:dzip|zip|7z|rar|tar|gz|gzip|tgz)$/i;
+const previousViews = [];
 let worker;
 let entries = [];
 let matches = [];
@@ -43,6 +45,17 @@ function renderSelection() {
   exportButton.textContent = chosen.length > 1 || chosen[0]?.directory ? '导出所选为 ZIP' : '导出所选';
 }
 
+function fileAction(text, entry, action) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'button text-button';
+  button.textContent = text;
+  button.setAttribute('aria-label', text + ' ' + entry.path);
+  button.disabled = locked;
+  button.addEventListener('click', action);
+  return button;
+}
+
 function makeRow(entry) {
   const row = document.createElement('li');
   row.className = 'file-row';
@@ -71,14 +84,16 @@ function makeRow(entry) {
   label.append(check, icon, text);
   row.append(label);
   if (!entry.directory) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'button text-button';
-    button.textContent = '提取';
-    button.setAttribute('aria-label', '提取 ' + entry.path);
-    button.disabled = locked;
-    button.addEventListener('click', () => extract([entry.index]));
-    row.append(button);
+    const actions = document.createElement('div');
+    actions.className = 'file-actions';
+    if (archiveExtension.test(entry.path)) {
+      const button = fileAction('打开内层', entry, () => requestWorker({ action: 'nested', index: entry.index }, '正在打开内层压缩包…'));
+      button.classList.add('open-inner');
+      button.id = 'inner-' + entry.index;
+      actions.append(button);
+    }
+    actions.append(fileAction('提取', entry, () => extract([entry.index])));
+    row.append(actions);
   }
   return row;
 }
@@ -100,21 +115,29 @@ function renderFiles() {
 
 function setLocked(value) {
   locked = value;
-  for (const id of ['pick', 'example', 'change', 'search', 'more']) get(id).disabled = value;
+  for (const id of ['pick', 'example', 'change', 'search', 'more', 'back']) get(id).disabled = value;
   for (const control of list.querySelectorAll('input, button')) control.disabled = value;
   renderSelection();
 }
 
-function showContents(file, data) {
+function filterEntries() {
+  const query = search.value.trim().normalize('NFC').toLowerCase();
+  return query ? entries.filter(entry => entry.path.normalize('NFC').toLowerCase().includes(query)) : entries;
+}
+
+function showContents(data, view = {}) {
   entries = data.entries;
-  matches = entries;
-  selected = new Set();
-  search.value = '';
-  visible = PAGE_LENGTH;
+  selected = view.selected ?? new Set();
+  search.value = view.query ?? '';
+  matches = filterEntries();
+  visible = view.visible ?? PAGE_LENGTH;
   dropzone.hidden = true;
   contents.hidden = false;
-  get('archive-name').textContent = file.name;
-  get('archive-meta').textContent = data.format + ' · ' + formatBytes(file.size) + ' · ' + entries.length + ' 项';
+  get('back').hidden = data.depth === 0;
+  get('archive-name').textContent = data.name;
+  const metadata = [data.format, formatBytes(data.size), entries.length + ' 项'];
+  if (data.depth) metadata.push('第 ' + (data.depth + 1) + ' 层');
+  get('archive-meta').textContent = metadata.join(' · ');
   archiveNote = [
     data.encrypted && '跳过了 ' + data.encrypted + ' 个加密条目',
     data.skipped && '跳过了 ' + data.skipped + ' 个链接、重复路径或不安全条目'
@@ -142,6 +165,7 @@ function startFile(file) {
     return;
   }
   worker?.terminate();
+  previousViews.length = 0;
   archiveNote = '';
   contents.hidden = true;
   dropzone.hidden = false;
@@ -160,9 +184,19 @@ function startFile(file) {
       return;
     }
     setLocked(false);
-    if (data.kind === 'open') showContents(file, data);
-    if (data.kind === 'error') message(data.message, true);
-    if (data.kind === 'extract') {
+    if (data.kind === 'open') {
+      showContents(data);
+    } else if (data.kind === 'nested') {
+      previousViews.push({ selected, query: search.value, visible, opener: 'inner-' + data.parentIndex });
+      showContents(data);
+      get('archive-name').focus();
+    } else if (data.kind === 'back') {
+      const view = previousViews.pop();
+      showContents(data, view);
+      (get(view?.opener) ?? get('archive-name')).focus();
+    } else if (data.kind === 'error') {
+      message(data.message, true);
+    } else if (data.kind === 'extract') {
       message(archiveNote ? archiveNote + '。' : '');
       showSave(data);
     }
@@ -179,14 +213,19 @@ function workerFailed() {
   message('解压组件无法启动。请使用现代浏览器，通过 HTTPS 或本机 localhost 打开应用。', true);
 }
 
-function extract(indexes) {
-  if (locked || !worker || !indexes.length) return;
+function requestWorker(payload, loadingText) {
+  if (locked || !worker) return;
   setLocked(true);
-  message('正在提取文件…');
-  worker.postMessage({ action: 'extract', indexes });
+  message(loadingText);
+  worker.postMessage(payload);
+}
+
+function extract(indexes) {
+  if (indexes.length) requestWorker({ action: 'extract', indexes }, '正在提取文件…');
 }
 
 for (const id of ['pick', 'change']) get(id).addEventListener('click', () => fileInput.click());
+get('back').addEventListener('click', () => requestWorker({ action: 'back' }, '正在返回上一层…'));
 fileInput.addEventListener('change', () => {
   const [file] = fileInput.files;
   fileInput.value = '';
@@ -225,8 +264,7 @@ for (const area of [dropzone, contents]) {
   });
 }
 search.addEventListener('input', () => {
-  const query = search.value.trim().normalize('NFC').toLowerCase();
-  matches = entries.filter(entry => entry.path.normalize('NFC').toLowerCase().includes(query));
+  matches = filterEntries();
   visible = PAGE_LENGTH;
   renderFiles();
 });
