@@ -55,12 +55,44 @@ extension SceneDelegate {
 public final class KaibaoFiles: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "KaibaoFiles"
     public let jsName = "KaibaoFiles"
-    public let pluginMethods: [CAPPluginMethod] = ["catalog", "commit", "pending", "finish"].map {
+    public let pluginMethods: [CAPPluginMethod] = ["catalog", "commit", "pending", "finish", "extract", "stopExtraction"].map {
         CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise)
     }
     private let queue = DispatchQueue(label: "com.ren036.kaibao.files")
     private let files = FileManager.default
     private let index = Inbox.library.appendingPathComponent("catalog.json")
+    private let extractionLock = NSLock()
+    private var extraction: Extraction?
+
+    @objc func extract(_ call: CAPPluginCall) {
+        guard let request = call.getString("request"), let token = call.getString("token") else {
+            return call.reject("缺少解压参数。")
+        }
+        extractionLock.lock()
+        defer { extractionLock.unlock() }
+        guard extraction == nil else { return call.reject("仍有解压任务在运行。") }
+        let job = Extraction(token: token, plugin: self)
+        extraction = job
+        // Decoder stacks can be larger than a default GCD thread stack.
+        // Keep the Capacitor call queue free for cancellation and memory warnings.
+        let worker = Thread { [self] in
+            let result = job.run(request)
+            extractionLock.lock()
+            extraction = nil
+            extractionLock.unlock()
+            call.resolve(["data": result])
+        }
+        worker.stackSize = 8 * 1024 * 1024
+        worker.qualityOfService = .userInitiated
+        worker.start()
+    }
+
+    @objc func stopExtraction(_ call: CAPPluginCall) {
+        extractionLock.lock()
+        if let job = extraction, job.token == call.getString("token") { job.stop(memory: false) }
+        extractionLock.unlock()
+        call.resolve()
+    }
 
     private func perform(_ call: CAPPluginCall, _ action: @escaping () throws -> [String: Any]) {
         queue.async {
@@ -122,5 +154,53 @@ public final class KaibaoFiles: CAPPlugin, CAPBridgedPlugin {
             }
             return [:]
         }
+    }
+}
+
+// Only progress and the final metadata cross the Capacitor bridge.
+private final class Extraction {
+    let token: String
+    private weak var plugin: KaibaoFiles?
+    private let lock = NSLock()
+    private var reason: Int64 = 0
+    private let root = Inbox.library.appendingPathComponent("objects").path
+
+    init(token: String, plugin: KaibaoFiles) {
+        self.token = token
+        self.plugin = plugin
+    }
+
+    func stop(memory: Bool) {
+        lock.lock()
+        if reason == 0 || memory { reason = memory ? -2 : -1 }
+        lock.unlock()
+    }
+
+    private func tick(_ done: UInt64, _ total: UInt64) -> Int64 {
+        lock.lock()
+        let stopped = reason
+        lock.unlock()
+        if stopped != 0 { return stopped }
+        if kb_low_memory() != 0 { return -2 }
+        DispatchQueue.main.async { [self] in
+            plugin?.notifyListeners("extractionProgress", data: ["token": token, "done": done, "total": total])
+        }
+        return autoreleasepool {
+            guard let info = try? FileManager.default.attributesOfFileSystem(forPath: root),
+                  let free = info[.systemFreeSize] as? NSNumber else { return Int64(-3) }
+            return free.int64Value
+        }
+    }
+
+    func run(_ request: String) -> String {
+        let center = NotificationCenter.default
+        let warning = center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification,
+                                         object: nil, queue: nil) { [weak self] _ in self?.stop(memory: true) }
+        defer { center.removeObserver(warning) }
+        let result = kaibao_extract(root, request, Unmanaged.passUnretained(self).toOpaque()) { ctx, done, total in
+            Unmanaged<Extraction>.fromOpaque(ctx).takeUnretainedValue().tick(done, total)
+        }
+        defer { kaibao_free(result) }
+        return String(cString: result)
     }
 }

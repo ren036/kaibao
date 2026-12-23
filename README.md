@@ -56,9 +56,15 @@ iOS 安装包把导入的原包、解压文件及目录索引保存在应用私�
 - RAR 支持 `.part1.rar`、`.part2.rar` 等，以及 `.rar` 配套 `.r00`、`.r01` 等旧式卷名。
 - ZIP 支持 `.z01`、`.z02` 等加上末卷 `.zip`。
 
-单包或一组分卷合计最多 128 MiB，单次解压输出最多 192 MiB，每层最多 10,000 项。外包内可再逐层解压 8 层。超大镜像、缺失分卷、专有压缩算法或加密方式可能无法读取。
+### 大文件与空间限制
 
-解压时会估算输入、输出和临时副本所需的内存。即使文件小于上述限制，预计占用过高、检测到内存分配失败或收到 iOS 内存警告时也会停止并提示。未完成的文件夹不会保存，原包会保留。可以关闭其他应用后重试，或在电脑上解压。存储空间不足会单独提示。
+iOS 完整版和 OpenIn 兼容版均支持原生流式解压。原包和各个分卷留在磁盘上，按需读取，解压数据分块写入新文件。全部完成后才把同层文件夹写入目录。可以在进度弹窗里取消。能提前获知输出总量时显示百分比，未知时显示已处理的字节数。
+
+- 原生引擎支持常见 ZIP、ZIP64、UA DZIP、REDengine v2 DZIP、RAR、7Z、TAR、GZ、BZ2、XZ、LZMA、LZ4、ZST 和常见 TAR 压缩组合。支持数字分卷、常见 RAR 分卷、非 ZIP64 的分卷 ZIP，部分加密方式和超大字典无法读取。UA DZIP 不支持原生分卷和 ZIP64 结构。
+- 上述格式可处理 GiB 级文件，单次输出上限为 32 GiB。解压前检查空间，有总量时预检全部输出，过程中持续检查并额外保留 128 MiB。应用按 [Apple 的磁盘空间用途说明](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacyaccessedapitypes/nsprivacyaccessedapitypereasons) 在隐私清单中声明了 E174.1。
+- 网页版、PWA 和 iOS 使用备用解码器的格式仍限单包或一组分卷合计 128 MiB，单次输出最多 192 MiB。所有版本每层最多 10,000 项，外包内可再逐层解压 8 层。
+
+原生引擎会检查进程可用内存并监听 iOS 内存警告。网页解码器会估算输入、输出和临时副本所需的内存。预计占用过高或收到内存警告时会停止并提示。未完成的文件夹不会保存，原包会保留。可以关闭其他应用后重试，或在电脑上解压。存储空间不足会单独提示。
 
 浏览器无法准确获取手机实时剩余内存。如果系统直接终止网页进程，应用可能来不及显示提示。iOS 系统警告转发需要包含此改动的新版安装包。
 
@@ -91,6 +97,8 @@ python -m http.server 8765 --bind 127.0.0.1
 ## 用 GitHub Actions 构建 iOS 安装包
 
 工作流位于 [.github/workflows/ios.yml](.github/workflows/ios.yml)。应用名为「开包」，标识为 `com.ren036.kaibao`。GitHub 的 macOS 运行器通过 Capacitor 和 Xcode 编译真机版，构建无签名 IPA 无需配置 Apple 证书或密钥。
+
+工作流用 Rust stable 测试 [原生解压引擎](.github/ios/stream)，为 `aarch64-apple-ios` 编译静态库并链接到主应用。首次使用原生解压需要重新打包并覆盖安装。可在仓库根目录执行 `cargo test --manifest-path .github/ios/stream/Cargo.toml --locked --release --test stream -- --include-ignored` 运行包含约 587.2 MiB 输入和 1,025 MiB 输出的大文件测试。测试会在临时目录写入约 2.2 GiB 数据。
 
 - **手动构建**　工作流合入默认分支后，在 GitHub 仓库选择 **Actions → Build iOS IPA → Run workflow**，选好分支后运行。
 - **自动构建**　推送以 `v` 开头的版本标签即可触发。在准备发布的提交上执行以下命令，每次使用新的版本号。

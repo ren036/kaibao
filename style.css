@@ -413,7 +413,7 @@ dialog section { padding-block: 14px; }
 dialog section + section { border-top: 1px solid var(--line); }
 .dialog-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
 .dialog-actions .button, #install { min-height: 50px; flex: 1; font-size: 16px; }
-#update-dialog {
+#update-dialog, #extract-dialog {
   margin: auto;
   width: min(376px, 100% - 36px);
   padding: 24px 22px 20px;
@@ -425,9 +425,10 @@ dialog section + section { border-top: 1px solid var(--line); }
 #update-title:focus { outline: none; }
 #update-release { display: block; color: var(--accent); font-size: 14px; margin-top: 4px; }
 #update-description { margin-top: 16px; }
-#update-transfer { margin-top: 14px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
-#update-percent { color: var(--accent); }
-#update-progress {
+#update-transfer, #extract-transfer { margin-top: 14px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+#update-percent, #extract-percent { color: var(--accent); }
+#extract-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+#update-progress, #extract-progress {
   display: block;
   width: 100%;
   height: 9px;
@@ -438,10 +439,10 @@ dialog section + section { border-top: 1px solid var(--line); }
   overflow: hidden;
   background: var(--soft);
 }
-#update-progress[value] { appearance: none; }
-#update-progress::-webkit-progress-bar { background: var(--soft); }
-#update-progress::-webkit-progress-value { background: var(--accent); border-radius: 10px; }
-#update-progress::-moz-progress-bar { background: var(--accent); border-radius: 10px; }
+progress[value] { appearance: none; }
+progress::-webkit-progress-bar { background: var(--soft); }
+progress::-webkit-progress-value { background: var(--accent); border-radius: 10px; }
+progress::-moz-progress-bar { background: var(--accent); border-radius: 10px; }
 #update-dialog .button { padding-inline: 10px; }
 #install { width: 100%; margin-top: 12px; }
 .file-preview { width: 960px; }

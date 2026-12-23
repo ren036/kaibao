@@ -12,6 +12,10 @@ const library = createLibrary({ formatBytes, preview: showPreview, save: showSav
 let locked = false;
 let shareFile;
 
+if (isNativeIOS) {
+  get('extract-limits').textContent = 'ZIP、常见 DZIP、RAR、7Z、TAR 等支持大文件分块解压。单次输出最多 32 GiB，需额外保留 128 MiB 可用空间。其他格式仍限输入 128 MiB、输出 192 MiB。';
+}
+
 function formatBytes(size) {
   if (size < 1024) return size + ' B';
   const units = ['KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
@@ -85,7 +89,7 @@ for (const id of ['settings', 'formats', 'help']) {
 }
 for (const dialog of document.querySelectorAll('dialog')) {
   dialog.addEventListener('click', event => {
-    if (event.target !== dialog || dialog.inert) return;
+    if (event.target !== dialog || dialog.inert || dialog.id === 'extract-dialog') return;
     const rect = dialog.getBoundingClientRect();
     if (event.clientX < rect.left || event.clientX > rect.right ||
         event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();

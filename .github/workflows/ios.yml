@@ -34,6 +34,10 @@ jobs:
           package-manager-cache: false
       - name: Install locked iOS dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Prepare and test native streaming decoder
+        run: |
+          rustup toolchain install stable --profile minimal --target aarch64-apple-ios
+          cargo +stable test --manifest-path stream/Cargo.toml --locked
       - name: Generate Capacitor project with bundled offline assets
         run: |
           npm run build:web

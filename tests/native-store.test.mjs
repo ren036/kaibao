@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { archivePlan, headerLength } from '../formats.js';
 
 globalThis.location = { protocol: 'capacitor:' };
 const { createNativeStore } = await import('../native-store.js');
@@ -123,4 +124,89 @@ test('native media preview and export can refer to the original file without loa
   assert.equal(await store.mediaUrl(renamed), 'file:///' + nativeFile.path);
   await store.removeItem(renamed);
   assert.equal(data.size, 0);
+});
+
+test('large iOS extraction reads only signatures, retries passwords and adopts native output without copying', async () => {
+  const { bridge, data, fs } = device();
+  const item = { name: '照片.zip', path: '/照片.zip', parent: '', id: '1-2-3-4', size: 615723827, depth: 0 };
+  bridge.index = JSON.stringify({ items: [item], receipts: [] });
+  const store = await import('../library-store.js?large');
+  const dir = 'Application Support/Kaibao/objects/';
+  const file = { id: '5-6-7-8', path: '剪辑/a.mp4', media: '.mp4', directory: false, size: 2 ** 32 + 10 };
+  const plan = archivePlan(item, [item]);
+  data.set(dir + item.id, Buffer.alloc(headerLength));
+  data.get(dir + item.id).write('UA\x03\x04');
+  const read = fs.readFile;
+  fs.readFile = opts => {
+    assert.equal(opts.length, headerLength);
+    assert.equal(opts.offset, 0);
+    return read(opts);
+  };
+  fs.copy = fs.writeFile = () => assert.fail('must never copy payloads');
+  let listeners = 0;
+  bridge.addListener = (name, handler) => {
+    assert.equal(name, 'extractionProgress');
+    listeners++;
+    bridge.tick = handler;
+    return { remove: () => { listeners--; } };
+  };
+  bridge.extract = async ({ token, request }) => {
+    const { ids, format, password } = JSON.parse(request);
+    assert.deepEqual(ids, [item.id]);
+    assert.equal(format, 'DZIP');
+    if (password !== 'yes') return { data: JSON.stringify({ error: 'Password' }) };
+    bridge.tick({ token, done: 456, total: file.size });
+    data.set(dir + file.id + file.media, Buffer.from('mock video'));
+    return { data: JSON.stringify({ files: [file], skipped: 0, format }) };
+  };
+  const retries = [];
+  const progress = [];
+  const run = () => store.extractNative(plan, [item], new AbortController().signal,
+    ({ retry }) => { retries.push(retry); return retry ? 'yes' : 'no'; },
+    (...args) => progress.push(args), () => {});
+  const commit = bridge.commit;
+  bridge.commit = async () => { throw new Error('storage full'); };
+  await assert.rejects(run(), /storage full/);
+  assert.equal(data.size, 1);
+  assert.deepEqual(retries, [false, true]);
+  assert.deepEqual(progress.at(-1), [456, file.size]);
+  bridge.commit = commit;
+  const result = await run();
+  assert.match(result.notice, /DZIP/);
+  assert.equal(result.output.source, item.id);
+  assert.equal(result.output.depth, 1);
+  assert.equal(listeners, 0);
+  const reopened = await import('../library-store.js?large-restart');
+  const [folder] = await reopened.listItems(result.output);
+  const [clip] = await reopened.listItems(folder);
+  assert.equal(clip.size, file.size);
+  assert.match(await reopened.mediaUrl(clip), /5-6-7-8\.mp4$/);
+  await reopened.removeItem(result.output);
+  assert.deepEqual([...data.keys()], [dir + item.id]);
+});
+
+test('aborting a native split job removes even a late success and never publishes partial output', async () => {
+  const { bridge, data } = device();
+  const items = [2, 1].map(i => ({ id: '1-1-1-' + i, parent: '', path: '/p.7z.00' + i, name: 'p.7z.00' + i, size: 2 ** 30 }));
+  const dir = 'Application Support/Kaibao/objects/';
+  bridge.index = JSON.stringify({ items, receipts: [] });
+  const store = await import('../library-store.js?aborted');
+  const plan = archivePlan(items[0], items);
+  const header = Buffer.alloc(headerLength);
+  header.set([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c]);
+  data.set(dir + items[1].id, header);
+  const controller = new AbortController();
+  let stopped;
+  bridge.addListener = () => ({ remove() {} });
+  bridge.stopExtraction = async ({ token }) => { stopped = token; };
+  bridge.extract = async ({ token, request }) => {
+    assert.deepEqual(JSON.parse(request).ids, ['1-1-1-1', '1-1-1-2']);
+    controller.abort();
+    assert.equal(stopped, token);
+    data.set(dir + '6-6-6-6', Buffer.alloc(1));
+    return { data: JSON.stringify({ files: [{ id: '6-6-6-6', path: 'a', size: 1 }] }) };
+  };
+  await assert.rejects(store.extractNative(plan, items, controller.signal, null, () => {}, () => {}), { name: 'AbortError' });
+  assert.deepEqual([...data.keys()], [dir + items[1].id]);
+  assert.deepEqual(await store.listItems(null), items);
 });

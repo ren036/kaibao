@@ -1,10 +1,11 @@
 import {
   createFolder, exportFile, extensionStart, importFile, listItems, mediaUrl, readFile, removeItem,
-  receiveShared, renameItem, saveFolder, transferItem
+  extractNative, receiveShared, renameItem, saveFolder, transferItem
 } from './library-store.js';
+import { isNativeIOS } from './save.js';
 import { previewType } from './preview.js';
 import { checkMemory, isMemoryError, memoryError, memoryMessage, watchMemory } from './memory.js';
-import { archiveExtension, archiveInput, archiveSignature, archiveTypo, headerLength, maxInput, volumeKey } from './formats.js';
+import { archiveExtension, archiveInput, archivePlan, archiveSignature, archiveTypo, headerLength, maxInput, volumeKey } from './formats.js';
 
 const get = id => document.getElementById(id);
 const pageSize = 100;
@@ -28,7 +29,7 @@ function unpack({ file, parts, split, rawCandidate }, askPassword, progress, sig
       if (error) reject(error);
       else resolve(result);
     }
-    const abort = () => finish(memoryError());
+    const abort = () => finish(signal.reason || memoryError());
     signal.addEventListener('abort', abort, { once: true });
     worker.onerror = worker.onmessageerror = event => finish(new Error(isMemoryError(event)
       ? memoryMessage : '解压任务意外中断，可能是内存不足或组件加载失败。请关闭其他应用后重试。'));
@@ -356,24 +357,73 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
   async function extractToFolder(item) {
     const controller = new AbortController();
     const { signal } = controller;
-    const unwatch = watchMemory(() => controller.abort(memoryError()));
+    const unwatch = watchMemory(() => {
+      controller.abort(memoryError());
+      if (get('password-dialog').open) get('password-dialog').close();
+    });
+    const dialog = get('extract-dialog');
+    const cancel = get('extract-cancel');
+    const bar = get('extract-progress');
+    const detail = get('extract-amount');
+    const percent = get('extract-percent');
+    const title = get('extract-title');
+    const stop = () => {
+      if (cancel.disabled) return;
+      cancel.disabled = true;
+      title.textContent = '正在取消…';
+      controller.abort();
+    };
+    const progress = (done, total) => {
+      if (signal.aborted) return;
+      title.textContent = done || total ? '正在解压' : '正在读取压缩包…';
+      detail.textContent = total ? formatBytes(done) + ' / ' + formatBytes(total) : done ? '已处理 ' + formatBytes(done) : '正在检查文件和存储空间';
+      if (total) bar.value = Math.min(100, done / total * 100);
+      else bar.removeAttribute('value');
+      percent.textContent = total ? Math.floor(bar.value) + '%' : '';
+    };
+    const saving = () => {
+      title.textContent = '正在保存到本机…';
+      cancel.disabled = true;
+      bar.value = 100;
+      percent.textContent = '100%';
+      detail.textContent = '正在更新文件列表';
+    };
     let output, result;
     try {
       checkMemory();
-      const input = await archiveInput(item, items, entry => readFile(entry, signal), signal);
-      if (signal.aborted) throw memoryError();
-      if (input.source.depth > 8) throw new Error('已达到 8 层内层压缩包上限。可另存后重新导入。');
-      message('正在解压…');
-      result = await unpack(input, askPassword, (done, total) => message('正在解压 ' + done + ' / ' + total + ' 项…'), signal);
-      if (!result) return message('已取消解压');
-      checkMemory();
-      message('正在保存到本机…');
-      output = await saveFolder(input.source, items, result.files, signal);
+      const plan = archivePlan(item, items);
+      if (plan.source.depth > 8) throw new Error('已达到 8 层内层压缩包上限。可另存后重新导入。');
+      if (isNativeIOS) {
+        cancel.disabled = false;
+        cancel.onclick = stop;
+        dialog.oncancel = event => { event.preventDefault(); stop(); };
+        get('extract-name').textContent = plan.source.name;
+        progress(0, 0);
+        dialog.showModal();
+        const prompt = data => new Promise(resolve => askPassword({ postMessage: answer => resolve(answer.value) }, data));
+        result = await extractNative(plan, items, signal, prompt, progress, saving);
+        if (result === null) return message('已取消解压');
+        output = result?.output;
+      }
+      if (!output) {
+        if (dialog.open) dialog.close();
+        const input = await archiveInput(item, items, entry => readFile(entry, signal), signal);
+        if (signal.aborted) throw signal.reason;
+        message('正在解压…');
+        result = await unpack(input, askPassword, (done, total) => message('正在解压 ' + done + ' / ' + total + ' 项…'), signal);
+        if (!result) return message('已取消解压');
+        checkMemory();
+        message('正在保存到本机…');
+        output = await saveFolder(input.source, items, result.files, signal);
+      }
     } catch (error) {
       if (get('password-dialog').open) get('password-dialog').close();
+      if (signal.aborted && !isMemoryError(signal.reason)) return message('已取消解压');
       return archiveError(item, signal.aborted ? memoryMessage : errorText(error));
     } finally {
       unwatch();
+      if (dialog.open) dialog.close();
+      cancel.onclick = dialog.oncancel = null;
     }
     const skipped = result.skipped + result.encrypted;
     const notices = [];

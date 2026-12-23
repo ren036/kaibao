@@ -34,6 +34,11 @@ SWIFT
 fi
 
 node configure-native.mjs
+export IPHONEOS_DEPLOYMENT_TARGET=15.0
+cargo +stable build --manifest-path stream/Cargo.toml --locked --release \
+  --target-dir stream/target --target aarch64-apple-ios
+cp stream/target/aarch64-apple-ios/release/libkaibao_stream.a ios/App/KaibaoNative/
+xcrun lipo ios/App/KaibaoNative/libkaibao_stream.a -verify_arch arm64
 xcodebuild -version
 xcodebuild -quiet -project ios/App/App.xcodeproj -scheme App \
   -configuration Release -destination 'generic/platform=iOS' \
@@ -43,6 +48,7 @@ xcodebuild -quiet -project ios/App/App.xcodeproj -scheme App \
 
 app=build/Build/Products/Release-iphoneos/App.app
 plutil -lint "$app/Info.plist"
+plutil -lint "$app/PrivacyInfo.xcprivacy"
 extension="$app/PlugIns/KaibaoShare.appex"
 plutil -lint "$extension/Info.plist"
 test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$extension/Info.plist")" = com.apple.share-services

@@ -102,7 +102,8 @@ export function volumeKey(name) {
   return info ? info.type + ':' + info.base : null;
 }
 
-export async function archiveInput(selected, siblings, read, signal) {
+// Resolve the same set for both engines, before reading any file bytes.
+export function archivePlan(selected, siblings) {
   const match = volume(selected.name);
   const group = [];
   if (match) {
@@ -115,12 +116,9 @@ export async function archiveInput(selected, siblings, read, signal) {
   }
   const standalone = group.length === 1 && /\.(?:zip|rar)$/i.test(selected.name) && match?.type !== 'part';
   if (!match || standalone) {
-    if (selected.size > maxInput) throw new Error('压缩包超过 128 MiB。');
-    return { source: selected, file: await read(selected) };
+    return { source: selected, volumes: [selected], split: '', name: selected.name, size: selected.size };
   }
-  if (group.length > maxEntries || group.reduce((n, part) => n + part.item.size, 0) > maxInput) {
-    throw new Error('分卷合计超过 128 MiB 或卷数过多。');
-  }
+  if (group.length > maxEntries) throw new Error('分卷数量超过了 10,000 个。');
   const zip = match.type === 'zip';
   if (zip && group.at(-1)?.index !== Infinity) throw new Error('缺少末卷 .zip，请把所有分卷导入同一文件夹。');
   const start = match.type === 'rar' ? 0 : 1;
@@ -129,20 +127,29 @@ export async function archiveInput(selected, siblings, read, signal) {
       throw new Error('分卷缺失、重复或为空，请检查第 ' + (i + 1) + ' 卷，并将所有分卷放在同一文件夹。');
     }
   }
+  const source = (zip ? group.at(-1) : group[0]).item;
+  const name = match.type === 'number' ? source.name.replace(/\.\d+$/, '') : source.name;
+  return { source, name, volumes: group.map(part => part.item), split: match.type,
+    size: group.reduce((n, part) => n + part.item.size, 0) };
+}
+
+export async function archiveInput(selected, siblings, read, signal) {
+  const { source, name, volumes, size, split } = archivePlan(selected, siblings);
+  if (size > maxInput) throw new Error(split ? '分卷合计超过 128 MiB。' : '压缩包超过 128 MiB。');
+  if (!split) return { source, file: await read(source) };
+  const zip = split === 'zip';
   const files = [];
-  for (const { item } of group) {
+  for (const item of volumes) {
     if (signal?.aborted) throw signal.reason;
     files.push(await read(item));
   }
-  const source = (zip ? group.at(-1) : group[0]).item;
-  if (match.type === 'number') {
-    const name = source.name.replace(/\.\d+$/, '');
+  if (split === 'number') {
     return { source, file: new File(files, name), split: true, rawCandidate: files.length > 1 && !archiveExtension.test(name) };
   }
   const parts = files.map((data, i) => {
     let name;
     if (zip) name = i === files.length - 1 ? 'data.zip' : 'data.z' + String(i + 1).padStart(2, '0');
-    else if (match.type === 'part') name = 'data.part' + (i + 1) + '.rar';
+    else if (split === 'part') name = 'data.part' + (i + 1) + '.rar';
     else name = i === 0 ? 'data.rar' : 'data.r' + String(i - 1).padStart(2, '0');
     return { data, name };
   });

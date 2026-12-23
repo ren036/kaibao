@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const root = join(import.meta.dirname, '../..');
@@ -31,7 +31,9 @@ writeFileSync(preview, source);
 const revision = Number(execFileSync('git', ['rev-list', '--count', 'HEAD'], { cwd: root }));
 const fingerprint = createHash('sha256');
 for (const file of ['capacitor.config.json', 'package-lock.json', 'build.sh', 'configure-native.mjs',
-  'native/Inbox.swift', 'native/KaibaoFiles.swift', 'native/ShareViewController.swift']) {
+  'native/Inbox.swift', 'native/KaibaoFiles.swift', 'native/ShareViewController.swift', 'native/Stream.h',
+  'stream/Cargo.toml', 'stream/Cargo.lock',
+  ...readdirSync(join(import.meta.dirname, 'stream/src')).filter(f => f.endsWith('.rs')).sort().map(f => 'stream/src/' + f)]) {
   fingerprint.update(readFileSync(join(import.meta.dirname, file), 'utf8').replaceAll('\r\n', '\n'));
 }
 const runtime = fingerprint.digest('hex').slice(0, 16);

@@ -113,6 +113,15 @@
     </section>
   </main>
 
+  <dialog id="extract-dialog" aria-labelledby="extract-title" aria-describedby="extract-name">
+    <h2 id="extract-title">正在解压</h2>
+    <p><bdi id="extract-name"></bdi></p>
+    <div id="extract-transfer">
+      <progress id="extract-progress" max="100" aria-label="解压进度"></progress>
+      <div class="update-row"><span id="extract-amount"></span><strong id="extract-percent"></strong></div>
+    </div>
+    <div class="dialog-actions"><button type="button" class="button subtle" id="extract-cancel">取消解压</button></div>
+  </dialog>
   <dialog id="password-dialog" aria-labelledby="password-title">
     <form method="dialog" autocomplete="off">
       <h2 id="password-title">输入解压密码</h2>
@@ -253,7 +262,8 @@
     </section>
     <section>
       <h3>文件大小有限制吗？</h3>
-      <p>单个压缩包或一组分卷合计最大 128 MiB，每次解压最多 192 MiB。PDF 预览上限为 64 MiB，文本预览显示前 512 KiB。</p>
+      <p id="extract-limits">单个压缩包或一组分卷合计最大 128 MiB，每次解压最多 192 MiB。</p>
+      <p>每层最多 10,000 项。PDF 预览上限为 64 MiB，文本预览显示前 512 KiB。</p>
       <p>如果预计内存占用过高，开包会停止解压并保留原包。可以关闭其他应用后重试，或在电脑上解压。</p>
     </section>
   </dialog>

@@ -1,4 +1,5 @@
-import { archiveBase } from './formats.js';
+import { archiveBase, archiveExtension, archiveSignature, archiveTypo, extensionNotice, headerLength, maxInput } from './formats.js';
+import { checkMemory, memoryError } from './memory.js';
 import { isNativeIOS } from './save.js';
 import { createNativeStore } from './native-store.js';
 
@@ -177,7 +178,74 @@ export async function importFile(parent, files, { shared = false, token } = {}) 
   return folder || records[0];
 }
 
-export async function saveFolder(source, siblings, files, signal) {
+// Only metadata crosses the native bridge. A failed catalog commit must also
+// discard objects which the decoder finished before returning to JavaScript.
+export async function extractNative(plan, siblings, signal, passwordPrompt, progress, saving) {
+  const { name, source, split, size, volumes } = plan;
+  const header = new Uint8Array(Math.min(size, headerLength));
+  let offset = 0;
+  for (const volume of volumes) {
+    if (offset === header.length) break;
+    const part = await native.read(volume, signal, header.length - offset);
+    header.set(new Uint8Array(await part.arrayBuffer()), offset);
+    offset += part.size;
+    if (split !== 'number') break;
+  }
+  let format = archiveSignature(header);
+  if (!format && /\.lzma$/i.test(name)) format = 'LZMA';
+  const named = archiveExtension.test(name) || archiveTypo(name);
+  if (!format && split === 'number' && volumes.length > 1 && !named) format = '分卷合并';
+  const unsupported = () => {
+    if (size <= maxInput) return undefined; // Small, uncommon formats retain the existing decoder.
+    throw new Error('这个压缩格式或分卷方式暂不支持大文件解压，请检查文件是否完整。');
+  };
+  if (!['ZIP', 'DZIP', 'RED DZIP', 'RAR', '7Z', 'TAR', 'GZ', 'BZ2', 'XZ', 'ZST', 'LZ4', 'LZMA', '分卷合并'].includes(format)) {
+    return unsupported();
+  }
+  let password = '';
+  for (;;) {
+    if (signal.aborted) throw signal.reason;
+    progress(0, 0);
+    const result = await native.extract(volumes, {
+      format, split, name: named ? archiveBase(name) : name, password
+    }, signal, progress);
+    if (result.files) {
+      try {
+        if (signal.aborted) throw signal.reason;
+        checkMemory();
+        saving();
+        const output = await saveFolder(source, siblings, result.files, signal, true);
+        const notice = split && !(split === 'number' && named) ? '' : extensionNotice(name, result.format);
+        return { output, format: result.format, skipped: result.skipped, encrypted: 0, notice };
+      } catch (error) {
+        await native.rollback(result.files);
+        throw error;
+      }
+    }
+    if (signal.aborted) throw signal.reason;
+    // Some older RAR archives report a corrupt header for an incorrect password.
+    if (result.error === 'Invalid' && password && format === 'RAR') result.error = 'Password';
+    switch (result.error) {
+      case 'Cancel': return null;
+      case 'Password':
+        password = await passwordPrompt({ name, retry: Boolean(password) });
+        if (signal.aborted) throw signal.reason;
+        if (!password) return null;
+        break;
+      case 'Unsupported': return unsupported();
+      case 'Memory': throw memoryError();
+      case 'Count': throw new Error('压缩包内的条目超过了 10,000 个。');
+      case 'Limit': throw new Error('单次解压结果超过 32 GiB 安全上限。');
+      case 'Storage': throw new Error('本机存储空间不足。除解压所需空间外，还需预留 128 MiB。');
+      case 'Write': throw new Error('文件写入失败，请检查设备存储空间。');
+      default:
+        if (size <= maxInput && !password) return undefined;
+        throw new Error('无法完整解压，请检查压缩包是否损坏、密码是否正确或分卷是否齐全。');
+    }
+  }
+}
+
+export async function saveFolder(source, siblings, files, signal, staged = false) {
   const base = archiveBase(source.name).replace(/[ .]+$/, '') || '解压文件';
   const folder = makeItem(source.parent, uniqueName(siblings, base), true, source.depth + 1);
   folder.source = source.id;
@@ -196,7 +264,11 @@ export async function saveFolder(source, siblings, files, signal) {
       }
       if (tree.size > 20000) throw new Error('文件夹层级或数量过多，请在电脑上解压。');
       const item = makeItem(parent.path, parts[i], directory, folder.depth);
-      if (!directory) {
+      if (!directory && staged) {
+        item.id = file.id;
+        item.size = file.size;
+        if (file.media) item.media = file.media;
+      } else if (!directory) {
         item.size = file.blob.size;
         data.set(item.id, file.blob);
       }

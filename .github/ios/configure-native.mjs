@@ -13,7 +13,7 @@ const app = project.getFirstTarget();
 const group = project.getFirstProject().firstProject.mainGroup;
 const native = 'KaibaoNative';
 mkdirSync(path(native), { recursive: true });
-for (const name of ['Inbox.swift', 'KaibaoFiles.swift', 'ShareViewController.swift']) {
+for (const name of ['Inbox.swift', 'KaibaoFiles.swift', 'ShareViewController.swift', 'Stream.h']) {
   copyFileSync(join(import.meta.dirname, 'native', name), path(native + '/' + name));
 }
 
@@ -27,6 +27,15 @@ writeFileSync(path('App/Info.plist'), plist.build(appInfo));
 writeFileSync(path(native + '/Files.entitlements'), plist.build({
   'com.apple.security.application-groups': ['group.' + bundle]
 }));
+const privacy = native + '/PrivacyInfo.xcprivacy';
+writeFileSync(path(privacy), plist.build({
+  NSPrivacyAccessedAPITypes: [
+    { NSPrivacyAccessedAPIType: 'NSPrivacyAccessedAPICategoryDiskSpace', NSPrivacyAccessedAPITypeReasons: ['E174.1'] },
+    { NSPrivacyAccessedAPIType: 'NSPrivacyAccessedAPICategoryFileTimestamp', NSPrivacyAccessedAPITypeReasons: ['C617.1', '3B52.1'] },
+    { NSPrivacyAccessedAPIType: 'NSPrivacyAccessedAPICategoryUserDefaults', NSPrivacyAccessedAPITypeReasons: ['CA92.1'] }
+  ]
+}));
+if (!project.hasFile(privacy)) project.addResourceFile(privacy, { target: app.uuid }, group);
 writeFileSync(path(native + '/Share-Info.plist'), plist.build({
   CFBundleDevelopmentRegion: 'zh_CN',
   CFBundleDisplayName: '开包',
@@ -83,13 +92,17 @@ if (!project.hasFile(native + '/KaibaoFiles.swift')) {
   const ref = project.generateUuid();
   objects.PBXBuildFile[ref] = { isa: 'PBXBuildFile', fileRef: shared.fileRef };
   buildPhase.files.push({ value: ref, comment: 'Inbox.swift in Sources' });
-  configure(app.uuid, {});
   configure(share.uuid, {
     INFOPLIST_FILE: native + '/Share-Info.plist', SWIFT_VERSION: '5.0', TARGETED_DEVICE_FAMILY: '"1,2"',
     APPLICATION_EXTENSION_API_ONLY: 'YES', MARKETING_VERSION: '1.0', CURRENT_PROJECT_VERSION: '1'
   });
-  writeFileSync(file, project.writeSync({ omitEmptyValues: true }));
 }
+configure(app.uuid, {
+  SWIFT_OBJC_BRIDGING_HEADER: native + '/Stream.h',
+  LIBRARY_SEARCH_PATHS: '"$(inherited) $(PROJECT_DIR)/KaibaoNative"',
+  OTHER_LDFLAGS: '"$(inherited) -lkaibao_stream -framework Security"'
+});
+writeFileSync(file, project.writeSync({ omitEmptyValues: true }));
 
 const check = xcode.project(file).parseSync();
 const targets = Object.values(check.pbxNativeTargetSection()).filter(t => t.isa);

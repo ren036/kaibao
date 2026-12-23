@@ -133,6 +133,31 @@ export function createNativeStore(legacy) {
 
   return {
     write,
+    async extract(volumes, options, signal, progress) {
+      await initialize();
+      const ids = volumes.map(item => {
+        if (records.get(item.path)?.id !== item.id) throw new Error('分卷已更改，请重新打开文件夹。');
+        return filename(item);
+      });
+      const token = crypto.getRandomValues(new Uint32Array(4)).join('-');
+      const stop = () => { KaibaoFiles.stopExtraction({ token }).catch(() => {}); };
+      const listener = await KaibaoFiles.addListener('extractionProgress', event => {
+        if (event.token === token && !signal.aborted) progress(event.done, event.total);
+      });
+      try {
+        if (signal.aborted) throw signal.reason;
+        signal.addEventListener('abort', stop, { once: true });
+        const { data } = await KaibaoFiles.extract({ token, request: JSON.stringify({ ...options, ids }) });
+        return JSON.parse(data);
+      } finally {
+        signal.removeEventListener('abort', stop);
+        try { await listener.remove(); } catch { /* The bridge may already be closing. */ }
+      }
+    },
+    async rollback(files) {
+      const used = new Set([...records.values()].map(filename));
+      await discard(files.filter(file => !file.directory).map(filename).filter(id => validId.test(id) && !used.has(id)));
+    },
     reference: item => ({ size: item.size, nativeFile: object(filename(item)) }),
     async mediaUrl(item) {
       const { uri } = await Filesystem.getUri(object(filename(item)));
