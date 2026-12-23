@@ -1,9 +1,12 @@
-importScripts('./web-version.js');
+// Keep the classic worker updatable for previously installed versions.
+const classic = !self.KAIBAO_REVISION;
+if (classic) importScripts('./web-version.js');
 const prefix = 'kaibao:' + self.registration.scope + ':';
 const cacheName = prefix + self.KAIBAO_REVISION;
 const files = [
-  './', './style.css', './app.js', './worker.js', './dzip.js', './zip-export.js',
-  './preview.js', './pdf-preview.js', './save.js', './web-version.js', './web-updates.js',
+  './', './style.css', './app.js', './library.js', './library-store.js', './worker.js', './dzip.js',
+  './preview.js', './pdf-preview.js', './save.js', './native-store.js', './web-version.js', './web-updates.js',
+  './formats.js', './memory.js', './decoders.js', './vendor/7zip/7zz.es6.js', './vendor/7zip/7zz.wasm', './vendor/codecs.wasm',
   './manifest.webmanifest', './assets/icon-192.png', './assets/icon-512.png', './assets/archive.png',
   './assets/example.zip', './vendor/libarchive.js', './vendor/libarchive.wasm', './vendor/zip.js',
   './vendor/pdf/pdf.min.mjs', './vendor/pdf/pdf.worker.min.mjs', './vendor/pdf/font-data.zip',
@@ -31,6 +34,10 @@ self.addEventListener('activate', event => {
 });
 self.addEventListener('fetch', event => {
   const request = event.request;
+  if (classic && request.method === 'POST' && request.url === new URL('./receive-files', self.registration.scope).href) {
+    event.respondWith(Response.redirect(new URL('./?received=error', self.registration.scope), 303));
+    return;
+  }
   if (request.method !== 'GET' || !request.url.startsWith(self.registration.scope)) return;
   if (request.mode === 'navigate') {
     event.respondWith(caches.open(cacheName).then(async cache => {

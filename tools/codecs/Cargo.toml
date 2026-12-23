@@ -1,0 +1,19 @@
+[package]
+name = "kaibao_codecs"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+unarc-rs = { version = "=0.8.1", default-features = false }
+lz4_flex = "0.12"
+delharc = "0.8"
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+strip = true

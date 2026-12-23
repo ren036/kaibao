@@ -2,13 +2,23 @@
   "id": "./",
   "name": "开包 · 本地解压",
   "short_name": "开包",
-  "description": "设备本地解压 DZIP、ZIP、7z、RAR、TAR 和 GZIP。",
+  "description": "设备本地解压 ZIP、7Z、RAR、DZIP 等格式，支持密码和分卷。",
   "lang": "zh-CN",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#eeedf6",
-  "theme_color": "#eeedf6",
+  "share_target": {
+    "action": "./receive-files",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "files": [
+        { "name": "files", "accept": ["*/*"] }
+      ]
+    }
+  },
+  "background_color": "#f2efff",
+  "theme_color": "#f2efff",
   "icons": [
     { "src": "./assets/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "./assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }

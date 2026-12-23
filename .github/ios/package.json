@@ -12,6 +12,8 @@
     "@capawesome/capacitor-live-update": "8.10.0"
   },
   "devDependencies": {
-    "@capacitor/cli": "8.6.3"
+    "@capacitor/cli": "8.6.3",
+    "plist": "3.1.1",
+    "xcode": "4.0.0"
   }
 }

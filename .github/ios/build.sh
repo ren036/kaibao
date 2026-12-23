@@ -13,6 +13,27 @@ for image in "$assets"/Splash.imageset/*.png; do
   sips -p 2732 2732 --padColor EEEDF6 "$icon" --out "$image"
 done
 
+# cap add generates the delegate on each clean build. Relay UIKit warnings
+# to the active archive job without exposing a new native bridge method.
+delegate=ios/App/App/AppDelegate.swift
+if ! grep -q 'kaibao-memory-warning' "$delegate"; then
+  cat >> "$delegate" <<'SWIFT'
+
+import WebKit
+extension AppDelegate {
+    func applicationDidReceiveMemoryWarning(_ application: UIApplication) {
+        for case let scene as UIWindowScene in application.connectedScenes {
+            for window in scene.windows {
+                guard let root = window.rootViewController as? CAPBridgeViewController else { continue }
+                root.webView?.evaluateJavaScript("window.dispatchEvent(new Event('kaibao-memory-warning')); void 0", completionHandler: nil)
+            }
+        }
+    }
+}
+SWIFT
+fi
+
+node configure-native.mjs
 xcodebuild -version
 xcodebuild -quiet -project ios/App/App.xcodeproj -scheme App \
   -configuration Release -destination 'generic/platform=iOS' \
@@ -22,10 +43,15 @@ xcodebuild -quiet -project ios/App/App.xcodeproj -scheme App \
 
 app=build/Build/Products/Release-iphoneos/App.app
 plutil -lint "$app/Info.plist"
+extension="$app/PlugIns/KaibaoShare.appex"
+plutil -lint "$extension/Info.plist"
+test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$extension/Info.plist")" = com.apple.share-services
+test "$(plutil -extract CFBundleIdentifier raw "$extension/Info.plist")" = com.ren036.kaibao.share
+xcrun lipo "$extension/KaibaoShare" -verify_arch arm64
 test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.ren036.kaibao
 xcrun lipo "$app/App" -verify_arch arm64
 grep -q '"LiveUpdatePlugin"' "$app/capacitor.config.json"
-for file in index.html worker.js save.js updates.js version.js vendor/libarchive.wasm vendor/pdf/pdf.worker.min.js; do
+for file in index.html memory.js worker.js save.js native-store.js updates.js version.js vendor/libarchive.wasm vendor/pdf/pdf.worker.min.js; do
   test -s "$app/public/$file"
 done
 

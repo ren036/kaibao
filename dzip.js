@@ -8,13 +8,14 @@ const UA_END = 0x06054155;
 const UA_DESCRIPTOR = 0x08074155;
 const BLOCK = 65536;
 const damaged = () => new Error('DZIP 文件结构不完整或已损坏。');
-const protectedEntry = () => new Error('当前版本只能提取无密码的 DZIP 文件。');
+const protectedEntry = () => new Error('此 DZIP 变体的加密方式暂不支持。');
 
 export function isUaDzip(header) {
   return header === UA_LOCAL || header === UA_END;
 }
 
-// Adapt the record markers of an unencrypted UA archive for the ZIP reader.
+// Adapt UA markers only. Standard ZIP encryption flags and payloads stay
+// intact for the ZIP reader to process with the user-supplied password.
 // Use positions from the directory so matching bytes inside payloads stay intact.
 export function decodeUaDzip(bytes, maxEntries) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -50,14 +51,13 @@ export function decodeUaDzip(bytes, maxEntries) {
     const local = u32(central + 42);
     const packed = u32(central + 20);
     const flags = u16(central + 8);
-    const method = u16(central + 10);
-    if (flags & 0x2041 || method === 99) throw protectedEntry();
+    if (flags & 0x2040) throw protectedEntry();
     if (packed === 0xffffffff || u32(central + 24) === 0xffffffff || local === 0xffffffff) {
       throw new Error('当前版本暂不支持 ZIP64 型 DZIP。');
     }
     if (u16(central + 34) || local + 30 > start || u32(local) !== UA_LOCAL) throw damaged();
-    if (u16(local + 6) & 0x2041 || u16(local + 8) === 99) throw protectedEntry();
-    if (u16(local + 8) !== method) throw damaged();
+    if (u16(local + 6) & 0x2040) throw protectedEntry();
+    if (u16(local + 8) !== u16(central + 10)) throw damaged();
     const dataEnd = local + 30 + u16(local + 26) + u16(local + 28) + packed;
     if (dataEnd > start) throw damaged();
     if (flags & 8 && dataEnd + 16 <= start && u32(dataEnd) === UA_DESCRIPTOR) {

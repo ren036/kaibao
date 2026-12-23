@@ -1,20 +1,16 @@
-import createLibarchive from './vendor/libarchive.js';
-import { decodeUaDzip, extractRedDzip, isUaDzip, readRedDzip } from './dzip.js';
-import { createZipExport } from './zip-export.js';
+import { decodeUaDzip, extractRedDzip, readRedDzip } from './dzip.js';
+import { archiveBase, archiveSignature, archiveTypo, archiveExtension, extensionNotice, headerLength, isTar,
+  maxInput as MAX_INPUT, maxOutput as MAX_OUTPUT,
+  maxEntries as MAX_ENTRIES, passwordError, sizeError } from './formats.js';
+import { decodeExtra, sevenZip } from './decoders.js';
+import { checkMemory, isMemoryError, memoryError, memoryMessage } from './memory.js';
 
-const MAX_INPUT = 128 * 1024 * 1024;
-const MAX_OUTPUT = 192 * 1024 * 1024;
-const MAX_ENTRIES = 10000;
 const MAX_PATH = 1024;
-const MAX_NESTED = 8;
 const EMPTY = new Uint8Array();
-const sizeError = () => new RangeError('解压结果超过 192 MiB，请减少所选文件或在电脑上解压。');
-const nestedSizeError = () => new RangeError('多层压缩包累计超过 192 MiB。可以保存内层压缩包，再单独打开。');
-const encryptedError = () => new Error('当前版本只支持提取无密码的压缩包。');
-const damaged = () => new Error('压缩包无法读取。它可能已损坏、受密码保护，或使用了暂不支持的压缩方式。');
-const archives = [];
+const encryptedError = () => new Error('此格式的加密方式暂不支持。');
+class UnreadableArchive extends Error {}
+const damaged = () => new UnreadableArchive('压缩包无法读取。它可能已损坏、受密码保护，或使用了暂不支持的压缩方式。');
 let engine;
-let zipModule;
 
 function safePath(raw) {
   const normalized = raw.replaceAll('\\', '/').replace(/^(?:\.\/)+/, '').replace(/\/+$/, '');
@@ -27,27 +23,20 @@ function safePath(raw) {
   return invalid ? null : normalized;
 }
 
-function isTar(bytes) {
-  if (bytes.length < 512) return false;
-  const text = new TextDecoder().decode(bytes.subarray(148, 156)).replace(/\0/g, '').trim();
-  if (!/^[0-7]+$/.test(text)) return false;
-  let sum = 0;
-  for (let i = 0; i < 512; i++) sum += i >= 148 && i < 156 ? 32 : bytes[i];
-  return sum === parseInt(text, 8);
-}
-
 function identify(bytes, name) {
   if (bytes.length < 4) throw damaged();
-  const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0, true);
-  if (isUaDzip(header)) return 'DZIP';
-  if (header === 0x50495a44) return 'RED DZIP';
-  if ([0x04034b50, 0x06054b50, 0x08074b50].includes(header)) return 'ZIP';
-  if (header === 0xafbc7a37 && bytes[4] === 0x27 && bytes[5] === 0x1c) return '7Z';
-  if (header === 0x21726152 && bytes[4] === 0x1a && bytes[5] === 0x07) return 'RAR';
-  if ((header & 0xffffff) === 0x088b1f) return 'GZ';
-  if (isTar(bytes) || /\.tar$/i.test(name)) return 'TAR';
+  const signature = archiveSignature(bytes);
+  if (signature) return signature === 'ZIP' && /\.zipx$/i.test(name) ? 'ZIPX' : signature;
+  const type = name.match(/\.(tar|iso|cab|wim|deb|rpm|lzh|lha|arj|ace|lzma|lz4|zipx|zst|xz|bz2)$/i);
+  if (type) return type[1].toUpperCase();
   if (/\.dzip$/i.test(name)) throw new Error('无法识别这个 DZIP 变体。请确认生成它的软件，以及压缩包是否完整。');
-  throw new Error('无法识别压缩格式。请选择 DZIP、ZIP、7z、RAR、TAR 或 GZIP 文件。');
+  throw new UnreadableArchive('无法识别压缩格式，请确认文件完整并已导入所有分卷。');
+}
+
+// Do not pass a misleading archive suffix on to the decompressed file.
+function streamName(name) {
+  const base = archiveExtension.test(name) || archiveTypo(name) ? archiveBase(name) : name;
+  return safePath(base) || '解压文件';
 }
 
 function gzipName(bytes, fallback) {
@@ -67,10 +56,10 @@ function gzipName(bytes, fallback) {
       }
     }
   }
-  return safePath(fallback.replace(/\.(?:gzip|gz)$/i, '')) || '解压文件';
+  return streamName(fallback);
 }
 
-async function unzipGzip(bytes, budget) {
+async function unzipGzip(bytes, base) {
   if (typeof DecompressionStream !== 'function') throw new Error('此浏览器版本无法解压 GZIP，请更新浏览器。');
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
   const reader = stream.getReader();
@@ -81,20 +70,23 @@ async function unzipGzip(bytes, budget) {
       const { done, value } = await reader.read();
       if (done) break;
       length += value.byteLength;
-      if (length > budget) {
-        await reader.cancel();
-        throw budget < MAX_OUTPUT ? nestedSizeError() : sizeError();
-      }
+      if (length > MAX_OUTPUT) throw sizeError();
+      checkMemory(base + 2 * length);
       chunks.push(value);
     }
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    throw error;
   } finally {
     reader.releaseLock();
   }
   return new Blob(chunks);
 }
 
-function loadEngine() {
-  engine ??= createLibarchive({
+async function loadEngine() {
+  if (engine) return engine;
+  const { default: createLibarchive } = await import('./vendor/libarchive.js');
+  engine = createLibarchive({
     locateFile: filename => new URL('./vendor/' + filename, import.meta.url).href
   }).then(module => {
     const wrap = (name, out, ...args) => module.cwrap(name, out, args);
@@ -118,6 +110,7 @@ function loadEngine() {
 
 function checkArchive(archiveEngine, handle) {
   const message = archiveEngine.error(handle);
+  if (isMemoryError(message)) throw memoryError();
   if (/encrypt|passphrase|password/i.test(message)) throw encryptedError();
   throw damaged();
 }
@@ -142,7 +135,7 @@ async function walk(bytes, visit) {
   const archiveEngine = await loadEngine();
   const { module } = archiveEngine;
   const memory = module._malloc(bytes.byteLength);
-  if (!memory) throw sizeError();
+  if (!memory) throw memoryError();
   let handle = 0;
   try {
     module.HEAPU8.set(bytes, memory);
@@ -175,33 +168,80 @@ async function walk(bytes, visit) {
 }
 
 async function openZip(bytes) {
-  zipModule ??= import('./vendor/zip.js').then(() => globalThis.zip);
-  const { Uint8ArrayReader, ZipReader } = await zipModule;
+  await import('./vendor/zip.js');
+  const { Uint8ArrayReader, ZipReader } = globalThis.zip;
   return new ZipReader(new Uint8ArrayReader(bytes), { useWebWorkers: false });
 }
 
-async function readZipEntry(entry) {
+async function readZipEntry(entry, password) {
   const output = new Uint8Array(entry.uncompressedSize);
   let written = 0;
   const writer = new WritableStream({
     write(chunk) {
-      if (written + chunk.length > output.length) throw damaged();
+      if (written + chunk.length > entry.uncompressedSize) throw damaged();
+      checkMemory();
       output.set(chunk, written);
       written += chunk.length;
     }
   });
-  await entry.getData(writer, { checkSignature: true, useWebWorkers: false });
-  if (written !== output.length) throw damaged();
+  await entry.getData(writer, { password, checkSignature: true, useWebWorkers: false });
+  if (written !== entry.uncompressedSize) throw damaged();
   return output;
 }
 
-async function readArchive(file, budget = MAX_OUTPUT) {
+let answerPassword;
+async function unpack({ file, parts, split, rawCandidate }) {
+  const size = parts ? parts.reduce((sum, part) => sum + part.data.size, 0) : file.size;
+  if (size > MAX_INPUT) throw new Error('压缩包或分卷合计超过 128 MiB。');
+  checkMemory(size);
+  let password = '';
+  for (;;) {
+    try {
+      const archive = await decodeArchive(file, password, parts, rawCandidate, size);
+      const files = await extractAll(archive, password);
+      // A numbered stream like name.zip.001 has already lost the volume number.
+      // Bare .001 and native split sets don't declare a separate inner suffix.
+      const namedStream = !parts && (archiveExtension.test(file.name) || archiveTypo(file.name));
+      const notice = split && !namedStream ? '' : extensionNotice(file.name, archive.format);
+      return { files, format: archive.format, skipped: archive.skipped, encrypted: archive.encrypted, notice };
+    } catch (error) {
+      if (isMemoryError(error)) throw memoryError();
+      if (error.message !== 'PASSWORD') {
+        const suggestion = archiveTypo(file.name);
+        if (suggestion && !split && !(error instanceof RangeError)) {
+          const ext = file.name.slice(file.name.lastIndexOf('.'));
+          const generic = error instanceof UnreadableArchive || !/[\u3400-\u9fff]/u.test(error.message);
+          const reason = generic ? '请同时检查文件是否完整。' : error.message;
+          throw new Error('无法解压，「' + ext + '」可能是 ' + suggestion + '。' + reason);
+        }
+        if (split && !/[\u3400-\u9fff]/u.test(error.message)) throw new Error('无法读取分卷，请检查是否缺少末卷。');
+        throw error;
+      }
+      self.postMessage({ kind: 'password', name: file.name, retry: Boolean(password) });
+      password = await new Promise(resolve => { answerPassword = resolve; });
+      if (!password) throw new Error('CANCEL');
+    }
+  }
+}
+
+async function decodeArchive(file, password, parts, rawCandidate, base) {
   if (!file.size) throw new Error('这个文件是空的。');
-  if (file.size > MAX_INPUT) throw new Error('压缩包超过 128 MiB，请在电脑上解压。');
-  if (file.size > budget) throw nestedSizeError();
-  let bytes = new Uint8Array(await file.arrayBuffer());
-  let format = identify(bytes, file.name);
-  let single;
+  let format;
+  if (parts) {
+    format = parts[0].name.endsWith('.rar') ? 'RAR' : 'ZIP';
+  } else {
+    const header = new Uint8Array(await file.slice(0, headerLength).arrayBuffer());
+    try { format = identify(header, file.name); }
+    catch (error) {
+      if (!rawCandidate) throw error;
+      format = '分卷合并';
+    }
+  }
+  const direct = ['ZIP', 'DZIP', 'RED DZIP', 'TAR', 'GZ', 'ACE', 'LZ4', 'LHA', 'LZH'];
+  // These paths copy the input into Wasm or a decompression stream.
+  if (['TAR', 'GZ', 'ACE', 'LZ4', 'LHA', 'LZH'].includes(format)) checkMemory(base + file.size);
+  let bytes = !parts && direct.includes(format) ? new Uint8Array(await file.arrayBuffer()) : null;
+  let decoded;
   let red;
   let zipReader;
   if (format === 'DZIP') bytes = decodeUaDzip(bytes, MAX_ENTRIES);
@@ -209,21 +249,51 @@ async function readArchive(file, budget = MAX_OUTPUT) {
     red = readRedDzip(bytes, MAX_ENTRIES);
     format = 'DZIP';
   }
+  if (format === '分卷合并') {
+    decoded = [{ path: file.name, blob: file, size: file.size, directory: false }];
+  } else if (parts || !['ZIP', 'DZIP', 'TAR', 'GZ'].includes(format)) {
+    try {
+      decoded = ['ACE', 'LZ4', 'LHA', 'LZH'].includes(format)
+        ? await decodeExtra(bytes, format, password, base)
+        : await sevenZip(file, format, parts, password, base);
+      bytes = null;
+    } catch (error) {
+      // Fall back to 7-Zip for other LHA compression methods.
+      if (!['LZH', 'LHA'].includes(format) || error instanceof RangeError || isMemoryError(error)) throw error;
+      decoded = await sevenZip(file, format, parts, password, base + bytes.length);
+      bytes = null;
+    }
+    if (format === 'RPM' && decoded.length === 1 && /\.cpio$/i.test(decoded[0].path)) {
+      decoded = await sevenZip(decoded[0].blob, 'CPIO', null, password, base + decoded[0].size);
+    }
+    if (['BZ2', 'XZ', 'ZST', 'LZMA', 'LZ4'].includes(format) && decoded.length === 1 && decoded[0].blob) {
+      const { blob } = decoded[0];
+      if (blob.size > MAX_OUTPUT) throw sizeError();
+      if (isTar(new Uint8Array(await blob.slice(0, 512).arrayBuffer()))) {
+        format = 'TAR.' + format;
+        checkMemory(base + 2 * blob.size);
+        bytes = new Uint8Array(await blob.arrayBuffer());
+        decoded = null;
+      } else {
+        decoded[0].path = streamName(file.name);
+      }
+    }
+  }
   if (format === 'GZ') {
     const name = gzipName(bytes, file.name);
     let blob;
     try {
-      blob = await unzipGzip(bytes, budget);
+      blob = await unzipGzip(bytes, base + bytes.length);
     } catch (error) {
-      if (error instanceof RangeError) throw error;
+      if (error instanceof RangeError || isMemoryError(error)) throw error;
       if (typeof DecompressionStream !== 'function') throw error;
       throw damaged();
     }
-    if (isTar(new Uint8Array(await blob.slice(0, 512).arrayBuffer())) || /\.(?:tgz|tar\.gz)$/i.test(file.name)) {
+    if (isTar(new Uint8Array(await blob.slice(0, 512).arrayBuffer()))) {
       format = 'TAR.GZ';
       bytes = new Uint8Array(await blob.arrayBuffer());
     } else {
-      single = { blob, path: name, size: blob.size, index: 0, directory: false };
+      decoded = [{ blob, path: name, size: blob.size, directory: false }];
       bytes = null;
     }
   }
@@ -246,20 +316,31 @@ async function readArchive(file, budget = MAX_OUTPUT) {
     paths.add(key);
     entries.set(entry.index, { ...entry, path, size: entry.directory ? 0 : entry.size });
   }
-  if (red || single) {
-    (red || [single]).forEach(collect);
+  if (decoded) {
+    decoded.forEach((entry, index) => collect({ ...entry, index }));
+  } else if (red) {
+    red.forEach(collect);
   } else if (format === 'ZIP' || format === 'DZIP') {
     zipReader = await openZip(bytes);
     let index = 0;
     for await (const entry of zipReader.getEntriesGenerator()) {
       if (index >= MAX_ENTRIES) throw new Error('压缩包内的条目超过了 10,000 个。');
       const type = (entry.unixMode ?? 0) & 0o170000;
+      if (entry.encrypted && !password) throw passwordError();
+      if (![0, 8, 9, 99].includes(entry.compressionMethod) && format === 'ZIP') {
+        decoded = await sevenZip(file, 'ZIP', null, password, base + bytes.length);
+        entries.clear();
+        paths.clear();
+        skipped = 0;
+        decoded.forEach((item, index) => collect({ ...item, index }));
+        bytes = zipReader = null;
+        break;
+      }
       collect({
         index: index++,
         path: entry.filename,
         size: entry.uncompressedSize,
         directory: entry.directory,
-        encrypted: entry.encrypted,
         special: Boolean(type && type !== 0o100000 && type !== 0o040000),
         zipEntry: entry
       });
@@ -269,103 +350,85 @@ async function readArchive(file, budget = MAX_OUTPUT) {
   }
   if (!entries.size && encrypted) throw encryptedError();
 
-  return {
-    bytes, red, single, zipReader, entries, format, skipped, encrypted,
-    name: file.name, size: file.size,
-    retainedSize: bytes?.buffer.byteLength ?? single.blob.size
-  };
+  const source = decoded ? 'blob' : red ? 'red' : zipReader ? 'zip' : 'tar';
+  return { bytes, source, entries, format, skipped, encrypted };
 }
 
-function describeArchive() {
-  const { name, size, format, entries, skipped, encrypted } = archives.at(-1);
-  const records = [...entries.values()].map(({ index, path, size, directory }) => ({ index, path, size, directory }));
-  return { name, size, format, entries: records, skipped, encrypted, depth: archives.length - 1 };
-}
-
-async function openNested(index) {
-  if (archives.length > MAX_NESTED) throw new Error('已达到 8 层内层压缩包上限。可以保存当前压缩包，再单独打开。');
-  const entry = archives.at(-1).entries.get(index);
-  if (!entry || entry.directory) throw new Error('请选择内层压缩包。');
-  if (entry.size > MAX_INPUT) throw new Error('内层压缩包超过 128 MiB，请在电脑上解压。');
-  const budget = MAX_OUTPUT - archives.reduce((sum, archive) => sum + archive.retainedSize, 0);
-  if (entry.size > budget) throw nestedSizeError();
-
-  const { blob, name } = await extract([index], false);
-  const nested = await readArchive(new File([blob], name), budget);
-  archives.push(nested);
-  return { ...describeArchive(), parentIndex: index };
-}
-
-async function extract(indexes, reportProgress = true) {
-  const state = archives.at(-1);
-  const entries = [...new Set(indexes)].map(index => state.entries.get(index));
-  if (!entries.length || entries.some(entry => !entry)) throw new Error('请选择需要提取的文件。');
-  const total = entries.reduce((sum, entry) => sum + entry.size, 0);
+// A worker handles one full extraction. Only the file library retains results.
+async function extractAll({ bytes, source, entries }, password) {
+  let total = 0;
+  let largest = 0;
+  for (const entry of entries.values()) {
+    total += entry.size;
+    largest = Math.max(largest, entry.size);
+  }
   if (total > MAX_OUTPUT) throw sizeError();
-  if (state.single) return { blob: state.single.blob, name: state.single.path.split('/').at(-1) };
-  const singleFile = entries.length === 1 && !entries[0].directory;
-  const zip = singleFile ? null : createZipExport();
-  let file;
-  let remaining = entries.length;
+  // TAR holds an extra copy of the input and the current entry in Wasm.
+  const inputSize = bytes?.buffer.byteLength ?? 0;
+  const temporary = source === 'blob' ? 0 : largest;
+  checkMemory(inputSize + total + temporary + (source === 'tar' ? inputSize + largest : 0));
+
+  const files = [];
   let lastUpdate = 0;
-  const selected = new Map(entries.map(entry => [entry.index, entry]));
   function add(entry, data) {
-    if (singleFile) file = new Blob([data], { type: 'application/octet-stream' });
-    else zip.add(entry, data);
-    remaining--;
-    if (reportProgress && (performance.now() - lastUpdate > 110 || remaining === 0)) {
-      self.postMessage({ kind: 'progress', done: entries.length - remaining, total: entries.length });
+    checkMemory();
+    const blob = entry.directory ? null : data instanceof Blob ? data : new Blob([data]);
+    files.push({ path: entry.path, directory: entry.directory, blob });
+    if (performance.now() - lastUpdate > 110 || files.length === entries.size) {
+      self.postMessage({ kind: 'progress', done: files.length, total: entries.size });
       lastUpdate = performance.now();
     }
   }
-  if (state.red) {
-    for (const entry of entries) add(entry, extractRedDzip(state.bytes, entry));
-  } else if (state.zipReader) {
-    for (const entry of entries) add(entry, entry.directory ? EMPTY : await readZipEntry(entry.zipEntry));
+  if (source === 'blob') {
+    for (const entry of entries.values()) add(entry, entry.blob);
+  } else if (source === 'red') {
+    for (const entry of entries.values()) add(entry, extractRedDzip(bytes, entry));
+  } else if (source === 'zip') {
+    let verified = false;
+    for (const entry of entries.values()) {
+      if (entry.directory) {
+        add(entry);
+        continue;
+      }
+      let data;
+      try {
+        data = await readZipEntry(entry.zipEntry, password);
+      } catch (error) {
+        if (!verified && entry.zipEntry.encrypted && !isMemoryError(error)) throw passwordError();
+        throw error;
+      }
+      if (entry.zipEntry.encrypted) verified = true;
+      add(entry, data);
+    }
   } else {
-    await walk(state.bytes, (entry, read) => {
-      const chosen = selected.get(entry.index);
+    await walk(bytes, (entry, read) => {
+      const chosen = entries.get(entry.index);
       if (!chosen) return;
-      add(chosen, chosen.directory ? EMPTY : read());
-      return remaining === 0 ? 'stop' : (chosen.directory ? undefined : 'read');
+      add(chosen, chosen.directory ? null : read());
+      return files.length === entries.size ? 'stop' : (chosen.directory ? undefined : 'read');
     });
   }
-  if (remaining) throw damaged();
-  const base = state.name.replace(/\.(?:tar\.gz|[^.]+)$/i, '') || '压缩包';
-  return singleFile
-    ? { blob: file, name: entries[0].path.split('/').at(-1) }
-    : { blob: zip.finish(), name: base + '-已提取.zip' };
+  if (files.length !== entries.size) throw damaged();
+  return files;
 }
 
 self.addEventListener('message', async ({ data }) => {
+  if (data.action === 'password') {
+    answerPassword?.(data.value);
+    answerPassword = null;
+    return;
+  }
+  if (data.action !== 'unpack') return;
   try {
-    let result;
-    switch (data.action) {
-      case 'open':
-        archives.length = 0;
-        archives.push(await readArchive(data.file));
-        result = describeArchive();
-        break;
-      case 'nested':
-        result = await openNested(data.index);
-        break;
-      case 'back':
-        if (archives.length > 1) archives.pop();
-        result = describeArchive();
-        break;
-      case 'extract':
-        result = await extract(data.indexes);
-        break;
-      case 'preview':
-        result = await extract([data.index], false);
-        break;
-      default:
-        return;
-    }
-    self.postMessage({ kind: data.action, ...result });
+    self.postMessage({ kind: 'unpack', ...await unpack(data) });
   } catch (error) {
+    if (error.message === 'CANCEL') {
+      self.postMessage({ kind: 'cancel' });
+      return;
+    }
     // Keep engine diagnostics internal and expose the localized errors above.
-    const message = error instanceof Error && /[\u3400-\u9fff]/u.test(error.message) ? error.message : damaged().message;
+    const message = isMemoryError(error) ? memoryMessage
+      : error instanceof Error && /[\u3400-\u9fff]/u.test(error.message) ? error.message : damaged().message;
     self.postMessage({ kind: 'error', message });
   }
 });

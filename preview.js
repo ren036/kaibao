@@ -54,7 +54,7 @@ export function createFilePreview(dialog) {
     save.onclick = null;
   });
 
-  return async ({ blob, name }) => {
+  return async ({ blob, name, url }) => {
     const [kind, mime] = previewType(name) ?? [];
     if (!kind) return;
     current?.abort();
@@ -70,7 +70,7 @@ export function createFilePreview(dialog) {
     status.textContent = '正在读取预览…';
     nameLabel.textContent = name;
     bindSaveLink(save, blob, name, status);
-    save.href = objectUrl(blob.slice(0, blob.size, 'application/octet-stream'));
+    save.href = url ? '#' : objectUrl(blob.slice(0, blob.size, 'application/octet-stream'));
     if (!dialog.open) dialog.showModal();
 
     try {
@@ -110,7 +110,7 @@ export function createFilePreview(dialog) {
           ? '此浏览器无法显示这张图片，可以保存后用相册查看。'
           : '此浏览器无法播放这个文件，可以保存后用手机的播放器打开。';
       }, { once: true, signal });
-      element.src = objectUrl(blob.slice(0, blob.size, mime));
+      element.src = url || objectUrl(blob.slice(0, blob.size, mime));
       content.append(element);
     } catch (error) {
       if (!signal.aborted) {

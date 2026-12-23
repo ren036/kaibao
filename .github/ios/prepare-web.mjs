@@ -10,8 +10,8 @@ mkdirSync(web, { recursive: true });
 
 // Only ship the app and its offline resources, never the repository or build tools.
 for (const file of [
-  'index.html', 'manifest.webmanifest', 'style.css', 'app.js', 'save.js',
-  'worker.js', 'dzip.js', 'zip-export.js', 'preview.js', 'pdf-preview.js',
+  'index.html', 'manifest.webmanifest', 'style.css', 'app.js', 'library.js', 'library-store.js', 'native-store.js', 'save.js',
+  'worker.js', 'formats.js', 'memory.js', 'decoders.js', 'dzip.js', 'preview.js', 'pdf-preview.js',
   'assets', 'vendor'
 ]) {
   cpSync(join(root, file), join(web, file), { recursive: true });
@@ -30,7 +30,8 @@ writeFileSync(preview, source);
 // Both workflows check out full history, so the same commit has the same revision.
 const revision = Number(execFileSync('git', ['rev-list', '--count', 'HEAD'], { cwd: root }));
 const fingerprint = createHash('sha256');
-for (const file of ['capacitor.config.json', 'package-lock.json', 'build.sh']) {
+for (const file of ['capacitor.config.json', 'package-lock.json', 'build.sh', 'configure-native.mjs',
+  'native/Inbox.swift', 'native/KaibaoFiles.swift', 'native/ShareViewController.swift']) {
   fingerprint.update(readFileSync(join(import.meta.dirname, file), 'utf8').replaceAll('\r\n', '\n'));
 }
 const runtime = fingerprint.digest('hex').slice(0, 16);

@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#eeedf6">
-  <meta name="description" content="在手机上打开 DZIP、ZIP、7z、RAR、TAR 和 GZIP 压缩包。">
+  <meta name="theme-color" content="#f2efff">
+  <meta name="description" content="手机本地解压 ZIP、7Z、RAR、DZIP 等格式，支持密码和分卷。">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <link rel="icon" href="./assets/icon-192.png">
   <link rel="apple-touch-icon" href="./assets/icon-192.png">
@@ -14,96 +14,237 @@
   <title>开包 · 本地解压</title>
 </head>
 <body>
-  <header class="topbar">
-    <div class="shell topbar-inner">
-      <a class="brand" href="./" aria-label="开包首页">
-        <img src="./assets/icon-192.png" alt="" width="42" height="42">
-        <span>开包</span>
-      </a>
-      <button class="install button subtle" id="install" type="button"><span class="mini-icon phone" aria-hidden="true"></span>安装应用</button>
-    </div>
-  </header>
-
-  <main class="shell">
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" class="symbols" aria-hidden="true">
+    <symbol id="chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="cross" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2c2 1.7 5.4 3 8 3.5v6c0 5-4 8.5-8 10.5-4-2-8-5.5-8-10.5v-6C6.6 5 10 3.7 12 2Z"/><path d="m8.5 12 2.3 2.3 4.7-5"/></symbol>
+  </svg>
+  <main>
     <div class="update-notice" id="update-notice" hidden>
       <span id="update-tip"></span>
       <button type="button" class="button primary" id="update-now">立即更新</button>
     </div>
-    <section class="hero" aria-labelledby="headline">
-      <div class="hero-copy">
-        <h1 id="headline">手机解压<span>，</span><br class="mobile-break">随手开包。</h1>
-        <p>打开压缩包，直接播放视频、查看文件或保存到手机。</p>
-        <span class="hero-note"><span class="live-dot" aria-hidden="true"></span>设备本地处理 · 文件无需上传</span>
+    <input class="sr-only" type="file" id="file" multiple tabindex="-1" aria-label="选择文件">
+    <section class="home" id="dropzone" aria-labelledby="open-title">
+      <header class="topbar">
+        <div class="brand"><img src="./assets/icon-192.png" alt="" width="38" height="38">开包</div>
+        <button class="button round" id="settings" aria-label="设置" aria-haspopup="dialog" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m9.3 4 .6-2h4.2l.6 2 2.6 1.5 2-.5 2.1 3.6-1.5 1.6v3.6l1.5 1.6-2.1 3.6-2-.5-2.6 1.5-.6 2H9.9l-.6-2-2.6-1.5-2 .5-2.1-3.6 1.5-1.6v-3.6L2.6 8.6 4.7 5l2 .5Z"/>
+            <circle cx="12" cy="12" r="3.5"/>
+          </svg>
+        </button>
+      </header>
+      <div class="home-body">
+        <div class="intro">
+          <img class="art" src="./assets/archive.png" width="420" height="310" alt="" fetchpriority="high">
+          <h1 id="open-title">打开压缩包</h1>
+          <p>导入到「我的文件」，在本机解压和预览</p>
+        </div>
+        <button class="button primary" id="pick" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18.5v-13A1.5 1.5 0 0 1 4.5 4h5l3 3H19a2 2 0 0 1 2 2v1M3 18.5 5.6 11a1.5 1.5 0 0 1 1.5-1H21a1 1 0 0 1 1 1.3l-2.4 7.3a2 2 0 0 1-2 1.4H4.5A1.5 1.5 0 0 1 3 18.5Z"/></svg>
+          选择文件
+        </button>
+        <p class="drop-hint">或将文件拖到这里</p>
+        <div class="work-status" id="status" role="status" aria-live="polite"></div>
+        <div class="menu">
+          <button id="my-files" type="button">
+            <span class="tile blue">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 6a2 2 0 0 1 2-2h5l3 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2ZM3 10h18"/></svg>
+            </span>
+            我的文件
+            <span class="detail">本机存储</span>
+            <svg class="arrow" aria-hidden="true"><use href="#chevron"/></svg>
+          </button>
+          <button id="example" type="button">
+            <span class="tile mint">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 7v10l9 5 9-5V7L12 2Zm0 20V12l9-5M3 7l9 5M7.5 4.5l9 5V13"/></svg>
+            </span>
+            试用示例
+            <span class="detail">开包示例.zip</span>
+            <svg class="arrow" aria-hidden="true"><use href="#chevron"/></svg>
+          </button>
+          <button id="formats" type="button" aria-haspopup="dialog">
+            <span class="tile lilac">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 10 5-10 5L2 7l10-5ZM2 12l10 5 10-5M2 17l10 5 10-5"/></svg>
+            </span>
+            支持的格式
+            <span class="detail">DZIP、ZIP、7Z 等</span>
+            <svg class="arrow" aria-hidden="true"><use href="#chevron"/></svg>
+          </button>
+          <button id="help" type="button" aria-haspopup="dialog">
+            <span class="tile peach">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M9 9a3 3 0 1 1 4.4 2.65c-1 .55-1.4 1-1.4 2.1M12 17h.01"/></svg>
+            </span>
+            使用帮助
+            <svg class="arrow" aria-hidden="true"><use href="#chevron"/></svg>
+          </button>
+        </div>
       </div>
-      <img class="hero-art" src="./assets/archive.png" width="420" height="310" alt="" fetchpriority="high">
+      <p class="privacy"><svg aria-hidden="true"><use href="#shield"/></svg>仅在本机处理，文件不会上传</p>
     </section>
 
-    <div class="workspace">
-      <section class="card work-card" aria-labelledby="open-title">
-        <div class="card-heading">
-          <div><h2 id="open-title">打开压缩包</h2><p>也可以打开视频、音频、图片、PDF 和文本。</p></div>
-          <button class="button text-button" id="example" type="button">试用示例 <span aria-hidden="true">↗</span></button>
-        </div>
-        <input class="sr-only" type="file" id="file" tabindex="-1" aria-label="选择文件">
-        <div class="dropzone" id="dropzone">
-          <div class="drop-icon" aria-hidden="true"><span class="tray"></span></div>
-          <button class="button primary" id="pick" type="button">选择文件</button>
-          <p class="drop-hint">也可以把文件拖到这里</p>
-        </div>
-        <div class="work-status" id="status" role="status" aria-live="polite"></div>
-        <section class="contents" id="contents" aria-label="压缩包内容" hidden>
-          <button class="button text-button archive-back" id="back" type="button" hidden>返回上一层</button>
-          <div class="archive-summary">
-            <span class="file-icon package-icon" aria-hidden="true"></span>
-            <div class="archive-info"><h3 id="archive-name" tabindex="-1"></h3><p id="archive-meta"></p></div>
-            <button class="button text-button" id="change" type="button">换一个</button>
-          </div>
-          <div class="filter">
-            <label class="sr-only" for="search">搜索压缩包内的文件</label>
-            <input type="search" id="search" placeholder="搜索文件或路径">
-          </div>
-          <div class="list-controls">
-            <label><input type="checkbox" id="select-all"> 选择当前结果</label>
-            <span id="result-count"></span>
-          </div>
-          <ul class="file-list" id="files"></ul>
-          <button class="button subtle more" id="more" type="button" hidden>显示更多</button>
-          <div class="export-row">
-            <span id="selected-count"></span>
-            <button class="button primary" id="export" type="button" disabled>导出所选</button>
-          </div>
-        </section>
-      </section>
-
-      <aside class="side">
-        <section class="card side-card" aria-labelledby="formats-title">
-          <h2 id="formats-title">支持的格式</h2>
-          <ul class="formats" aria-label="压缩格式">
-            <li class="featured">DZIP</li><li>ZIP</li><li>7Z</li><li>RAR</li><li>TAR</li><li>GZ</li><li>TGZ</li>
-          </ul>
-          <p>DZIP 支持「解压专家」的无密码压缩包及《巫师 2》的普通资源包。</p>
-        </section>
-        <section class="card side-card offline-card">
-          <div class="offline-symbol" aria-hidden="true"><span class="mini-icon shield"></span></div>
-          <div><h2>离线可用</h2><p id="offline-note">首次加载完成后，断网也能解压。</p></div>
-        </section>
-        <section class="card side-card" id="updates" hidden>
-          <div class="card-heading">
-            <h2 id="update-version">应用更新</h2>
-            <button type="button" class="button text-button" id="update-action">检查更新</button>
-          </div>
-          <p id="update-status" role="status" hidden></p>
-        </section>
-      </aside>
-    </div>
+    <section class="contents" id="library" aria-label="我的文件" hidden>
+      <header class="folder-header">
+        <button class="button text-button" id="folder-back" type="button" aria-label="返回首页"><svg aria-hidden="true"><use href="#chevron"/></svg></button>
+        <nav id="folder-path" aria-label="文件夹路径">
+          <button type="button" id="path-root" aria-label="我的文件" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z"/></svg>
+            <span>我的文件</span>
+          </button>
+          <button type="button" class="path-more" aria-label="查看完整路径" aria-haspopup="dialog" hidden>…</button>
+          <h1 id="folder-name" aria-current="location" tabindex="-1">我的文件</h1>
+        </nav>
+        <button class="button text-button new-folder" id="new-folder" type="button" aria-label="新建文件夹" title="新建文件夹">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z"/><path d="M12 10.5v6M9 13.5h6"/></svg>
+        </button>
+        <button class="button text-button" id="import-file" type="button">＋ 导入</button>
+      </header>
+      <div class="filter">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
+        <input type="search" id="folder-search" placeholder="搜索当前文件夹" aria-label="搜索当前文件夹" enterkeyhint="search" autocomplete="off">
+      </div>
+      <ul class="file-list" id="folder-files"></ul>
+      <button class="button subtle more" id="folder-more" type="button" hidden>显示更多</button>
+      <footer id="folder-footer">
+        <p id="folder-status" role="status" aria-live="polite"></p>
+        <button class="button subtle" id="folder-rename" type="button" hidden>重命名</button>
+      </footer>
+    </section>
   </main>
 
+  <dialog id="password-dialog" aria-labelledby="password-title">
+    <form method="dialog" autocomplete="off">
+      <h2 id="password-title">输入解压密码</h2>
+      <p><bdi id="password-name"></bdi></p>
+      <input id="password-input" type="password" aria-label="解压密码" placeholder="请输入密码" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" required autofocus>
+      <p id="password-error" role="alert" hidden>密码错误或文件损坏，请重新输入。</p>
+      <label><input type="checkbox" id="show-password">显示密码</label>
+      <div class="dialog-actions">
+        <button type="button" class="button subtle" id="password-cancel">取消</button>
+        <button type="submit" class="button primary" value="open">确定</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="item-dialog" aria-labelledby="item-title">
+    <div class="dialog-head"><h2 id="item-title"></h2><form method="dialog"><button class="button round" aria-label="关闭操作菜单"><svg aria-hidden="true"><use href="#cross"/></svg></button></form></div>
+    <div class="item-tools">
+      <button type="button" class="button subtle" id="item-rename">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 16 17 3a2.8 2.8 0 0 1 4 4L8 20l-5 1Z M13 21h8"/></svg>重命名
+      </button>
+      <button type="button" class="button subtle" id="item-copy">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></svg>复制
+      </button>
+      <button type="button" class="button subtle" id="item-move">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z M8 13.5h8m-3-3 3 3-3 3"/></svg>移动
+      </button>
+    </div>
+    <button type="button" class="button subtle" id="item-save">保存到设备</button>
+    <button type="button" class="button" id="item-remove">从开包移除</button>
+  </dialog>
+  <dialog id="path-dialog" aria-labelledby="path-title">
+    <div class="dialog-head">
+      <h2 id="path-title">跳转到文件夹</h2>
+      <form method="dialog"><button class="button round" aria-label="关闭路径导航"><svg aria-hidden="true"><use href="#cross"/></svg></button></form>
+    </div>
+    <div id="path-list"></div>
+  </dialog>
+  <dialog id="name-dialog" aria-labelledby="name-title">
+    <form id="name-form">
+      <h2 id="name-title">重命名</h2>
+      <input id="name-input" type="text" aria-label="名称" placeholder="输入名称" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" autofocus>
+      <p id="name-tip" role="status"></p>
+      <div class="dialog-actions">
+        <button type="button" class="button subtle" id="name-cancel">取消</button>
+        <button type="submit" class="button primary" id="name-submit">确定</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="destination-dialog" aria-labelledby="destination-title">
+    <div class="dialog-head">
+      <h2 id="destination-title">选择位置</h2>
+      <button type="button" class="button text-button" id="destination-new">新建文件夹</button>
+    </div>
+    <button type="button" class="button text-button" id="destination-up">
+      <svg aria-hidden="true"><use href="#chevron"/></svg>
+      <span id="destination-path"></span>
+    </button>
+    <div id="destination-list"></div>
+    <p id="destination-tip" role="status"></p>
+    <div class="dialog-actions">
+      <button type="button" class="button subtle" id="destination-cancel">取消</button>
+      <button type="button" class="button primary" id="destination-submit">移动到这里</button>
+    </div>
+  </dialog>
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    <div class="dialog-head"><h2 id="settings-title">设置</h2><form method="dialog"><button class="button round" aria-label="关闭设置"><svg aria-hidden="true"><use href="#cross"/></svg></button></form></div>
+    <section>
+      <h3>离线可用</h3>
+      <p id="offline-note">首次加载完成后，断网也能解压。</p>
+    </section>
+    <section id="updates" hidden>
+      <div class="update-row">
+        <h3 id="update-version">应用更新</h3>
+        <button type="button" class="button subtle" id="update-action">检查更新</button>
+      </div>
+      <p id="update-status" role="status" hidden></p>
+    </section>
+    <button class="button primary" id="install" type="button" hidden>安装应用</button>
+  </dialog>
+  <dialog id="formats-dialog" aria-labelledby="formats-title">
+    <div class="dialog-head"><h2 id="formats-title">支持的格式</h2><form method="dialog"><button class="button round" aria-label="关闭格式说明"><svg aria-hidden="true"><use href="#cross"/></svg></button></form></div>
+    <section>
+      <h3>解压</h3>
+      <p>ZIP、ZIPX、7Z、RAR、TAR、GZIP、BZ2、XZ、ZST、LZ4、LZMA，以及常见的 TAR 压缩组合。</p>
+      <p>也可读取 ISO、CAB、WIM、DEB、RPM、APK、IPA、JAR、LZH、LHA、ARJ 和部分 ACE 文件。</p>
+      <p>ZIP、RAR 和 7Z 支持常见密码加密方式。分卷请全部导入同一目录，再点「解压」。</p>
+      <p>DZIP 支持兼容 ZIP 的 UA 格式和《巫师 2》的普通资源包。部分专有压缩或加密方式暂不支持。</p>
+    </section>
+    <section>
+      <h3>播放与预览</h3>
+      <p>MP4、MOV、WebM、MP3、M4A、WAV 等。能否播放取决于设备和浏览器。</p>
+      <p>常见图片、PDF、TXT、Markdown、CSV、JSON 等。HTML 和 SVG 以纯文本显示。</p>
+    </section>
+  </dialog>
+  <dialog id="help-dialog" aria-labelledby="help-title">
+    <div class="dialog-head"><h2 id="help-title">使用帮助</h2><form method="dialog"><button class="button round" aria-label="关闭使用帮助"><svg aria-hidden="true"><use href="#cross"/></svg></button></form></div>
+    <section>
+      <h3>如何接收其他应用的文件？</h3>
+      <p>在网盘等应用中选择「发送文件」或「用其他应用打开」，选「开包」。打开或切回开包，在「我的文件」中查看。请分享文件本身，网盘链接无法直接导入。</p>
+      <p>需要安装支持接收分享的 iOS 版或使用支持该功能的已安装网页应用。若分享菜单中没有开包，可点首页「选择文件」导入。</p>
+    </section>
+    <section>
+      <h3>如何逐层解压？</h3>
+      <p>点包名或「解压」，文件夹会出现在原包下方。点文件夹进入下一层，里面的压缩包也可以这样解压。点左上角逐层返回，或点顶部路径直接跳到某一层。路径较长时点「…」查看全部层级。</p>
+      <p>再次点已解压的包会高亮已有文件夹，不会重复解压。</p>
+      <p>如果后缀与识别出的格式不符，开包会自动按实际格式解压并提示，原文件名保持不变。如果无法读取，请核对后缀和文件完整性。</p>
+      <p>导入和解压的文件仅保存在此设备的开包里。清除应用或网站数据会删除这些副本，请另存重要文件。</p>
+    </section>
+    <section>
+      <h3>如何打开分卷和加密包？</h3>
+      <p>可一次多选导入 .7z.001、.zip.001、.001、.part1.rar 等各组分卷。.z01 需配套 .zip，.r00 需配套 .rar。保留原卷名，将同一组放在同一目录。</p>
+      <p>打开加密包时输入密码。开包不保存密码，解压后的文件会以明文保存在「我的文件」中。</p>
+    </section>
+    <section>
+      <h3>如何整理文件？</h3>
+      <p>点「导入」旁的文件夹加号新建文件夹。点文件或文件夹旁的「···」可以重命名、复制或移动。选择位置时点左箭头返回上一级，也可以新建文件夹。</p>
+    </section>
+    <section>
+      <h3>如何保存到手机？</h3>
+      <p>点文件右侧的「···」选择「保存到设备」。要保存压缩包里的单个文件，请先解压，再进入生成的文件夹选择该文件。</p>
+    </section>
+    <section>
+      <h3>文件大小有限制吗？</h3>
+      <p>单个压缩包或一组分卷合计最大 128 MiB，每次解压最多 192 MiB。PDF 预览上限为 64 MiB，文本预览显示前 512 KiB。</p>
+      <p>如果预计内存占用过高，开包会停止解压并保留原包。可以关闭其他应用后重试，或在电脑上解压。</p>
+    </section>
+  </dialog>
   <dialog id="install-dialog" aria-labelledby="install-title">
-    <div class="dialog-head"><h2 id="install-title">安装开包</h2><form method="dialog"><button class="button subtle" aria-label="关闭安装说明">关闭</button></form></div>
+    <div class="dialog-head"><h2 id="install-title">安装开包</h2><form method="dialog"><button class="button round" aria-label="关闭安装说明"><svg aria-hidden="true"><use href="#cross"/></svg></button></form></div>
     <p id="install-copy"></p>
   </dialog>
   <dialog id="save-dialog" aria-labelledby="save-title">
-    <div class="dialog-head"><h2 id="save-title">文件已准备好</h2><form method="dialog"><button class="button subtle" aria-label="关闭保存窗口">关闭</button></form></div>
+    <div class="dialog-head"><h2 id="save-title">文件已准备好</h2><form method="dialog"><button class="button round" aria-label="关闭保存窗口"><svg aria-hidden="true"><use href="#cross"/></svg></button></form></div>
     <p class="save-name" id="save-name"></p>
     <div class="dialog-actions">
       <a class="button primary" id="save-file">保存文件</a>
@@ -114,12 +255,12 @@
   <dialog class="file-preview" id="preview-dialog" aria-labelledby="preview-title">
     <div class="dialog-head">
       <h2 id="preview-title">文件预览</h2>
-      <form method="dialog"><button class="button subtle" aria-label="关闭预览">关闭</button></form>
+      <form method="dialog"><button class="button round" aria-label="关闭预览"><svg aria-hidden="true"><use href="#cross"/></svg></button></form>
     </div>
     <p><bdi id="preview-name"></bdi></p>
     <div class="preview-content" id="preview-content"></div>
     <p class="preview-status" id="preview-status" role="status"></p>
-    <div class="dialog-actions"><a class="button subtle" id="preview-save">保存文件</a></div>
+    <div class="dialog-actions"><a class="button primary" id="preview-save">保存文件</a></div>
   </dialog>
 </body>
 </html>

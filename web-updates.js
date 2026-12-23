@@ -79,7 +79,8 @@ async function check(manual = false) {
       offer(revision);
     } else {
       if (!registration) {
-        registration = await workers.register('./sw.js', { updateViaCache: 'none' });
+        registration = await workers.register('./share-worker.js', { type: 'module', updateViaCache: 'none' })
+          .catch(() => workers.register('./sw.js', { updateViaCache: 'none' }));
         registration.addEventListener('updatefound', () => watchInstall(registration.installing));
         watchInstall(registration.installing);
         if (registration.active) offline.textContent = readyText;

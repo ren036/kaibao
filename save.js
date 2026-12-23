@@ -1,4 +1,4 @@
-export const isNativeIOS = location.protocol === 'capacitor:';
+export const isNativeIOS = globalThis.location?.protocol === 'capacitor:';
 
 // Bound each bridge message independently of the size of the extracted file.
 const chunkSize = 768 * 1024;
@@ -12,6 +12,21 @@ function readBase64(blob) {
   });
 }
 
+export async function writeBlob(file, blob, signal) {
+  const { Filesystem } = window.Capacitor.Plugins;
+  let uri;
+  for (let offset = 0; offset < blob.size || offset === 0; offset += chunkSize) {
+    if (signal?.aborted) throw signal.reason;
+    const data = await readBase64(blob.slice(offset, offset + chunkSize));
+    if (offset === 0) {
+      ({ uri } = await Filesystem.writeFile({ ...file, recursive: true, data }));
+    } else {
+      await Filesystem.appendFile({ ...file, data });
+    }
+  }
+  return uri;
+}
+
 async function shareOnIOS(blob, name) {
   const { Filesystem, Share } = window.Capacitor.Plugins;
   const folder = 'kaibao-' + crypto.getRandomValues(new Uint32Array(4)).join('-');
@@ -19,11 +34,15 @@ async function shareOnIOS(blob, name) {
   if (!filename || filename === '.' || filename === '..') throw new Error('无效文件名');
   const file = { directory: 'CACHE', path: folder + '/' + filename };
   try {
-    const first = await readBase64(blob.slice(0, chunkSize));
-    const { uri } = await Filesystem.writeFile({ ...file, recursive: true, data: first });
-    for (let offset = chunkSize; offset < blob.size; offset += chunkSize) {
-      const data = await readBase64(blob.slice(offset, offset + chunkSize));
-      await Filesystem.appendFile({ ...file, data });
+    let uri;
+    if (blob.nativeFile) {
+      await Filesystem.mkdir({ directory: file.directory, path: folder });
+      ({ uri } = await Filesystem.copy({
+        directory: blob.nativeFile.directory, from: blob.nativeFile.path,
+        toDirectory: file.directory, to: file.path
+      }));
+    } else {
+      uri = await writeBlob(file, blob);
     }
     await Share.share({ files: [uri] });
   } finally {
