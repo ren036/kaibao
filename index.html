@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#eeedf6">
+  <meta name="description" content="在手机上打开 DZIP、ZIP、7z、RAR、TAR 和 GZIP 压缩包。">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="icon" href="./assets/icon-192.png">
+  <link rel="apple-touch-icon" href="./assets/icon-192.png">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+  <title>开包 · 本地解压</title>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="brand" href="./" aria-label="开包首页">
+        <img src="./assets/icon-192.png" alt="" width="42" height="42">
+        <span>开包</span>
+      </a>
+      <button class="install button subtle" id="install" type="button"><span class="mini-icon phone" aria-hidden="true"></span>安装应用</button>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section class="hero" aria-labelledby="headline">
+      <div class="hero-copy">
+        <h1 id="headline">手机解压<span>，</span><br class="mobile-break">随手开包。</h1>
+        <p>选择压缩包，查看文件，把需要的内容保存到手机。</p>
+        <span class="hero-note"><span class="live-dot" aria-hidden="true"></span>设备本地处理 · 文件无需上传</span>
+      </div>
+      <img class="hero-art" src="./assets/archive.png" width="420" height="310" alt="" fetchpriority="high">
+    </section>
+
+    <div class="workspace">
+      <section class="card work-card" aria-labelledby="open-title">
+        <div class="card-heading">
+          <div><h2 id="open-title">打开压缩包</h2><p>查看目录，单独提取或批量导出。</p></div>
+          <button class="button text-button" id="example" type="button">试用示例 <span aria-hidden="true">↗</span></button>
+        </div>
+        <input class="sr-only" type="file" id="file" tabindex="-1" aria-label="选择压缩包">
+        <div class="dropzone" id="dropzone">
+          <div class="drop-icon" aria-hidden="true"><span class="tray"></span></div>
+          <button class="button primary" id="pick" type="button">选择压缩包</button>
+          <p class="drop-hint">也可以把压缩包拖到这里</p>
+        </div>
+        <div class="work-status" id="status" role="status" aria-live="polite"></div>
+        <section class="contents" id="contents" aria-label="压缩包内容" hidden>
+          <div class="archive-summary">
+            <span class="file-icon package-icon" aria-hidden="true"></span>
+            <div class="archive-info"><h3 id="archive-name"></h3><p id="archive-meta"></p></div>
+            <button class="button text-button" id="change" type="button">换一个</button>
+          </div>
+          <div class="filter">
+            <label class="sr-only" for="search">搜索压缩包内的文件</label>
+            <input type="search" id="search" placeholder="搜索文件或路径">
+          </div>
+          <div class="list-controls">
+            <label><input type="checkbox" id="select-all"> 选择当前结果</label>
+            <span id="result-count"></span>
+          </div>
+          <ul class="file-list" id="files"></ul>
+          <button class="button subtle more" id="more" type="button" hidden>显示更多</button>
+          <div class="export-row">
+            <span id="selected-count"></span>
+            <button class="button primary" id="export" type="button" disabled>导出所选</button>
+          </div>
+        </section>
+      </section>
+
+      <aside class="side">
+        <section class="card side-card" aria-labelledby="formats-title">
+          <h2 id="formats-title">支持的格式</h2>
+          <ul class="formats" aria-label="压缩格式">
+            <li class="featured">DZIP</li><li>ZIP</li><li>7Z</li><li>RAR</li><li>TAR</li><li>GZ</li><li>TGZ</li>
+          </ul>
+          <p>DZIP 支持「解压专家」的无密码压缩包及《巫师 2》的普通资源包。</p>
+        </section>
+        <section class="card side-card offline-card">
+          <div class="offline-symbol" aria-hidden="true"><span class="mini-icon shield"></span></div>
+          <div><h2>离线可用</h2><p id="offline-note">首次加载完成后，断网也能解压。</p></div>
+        </section>
+      </aside>
+    </div>
+  </main>
+
+  <dialog id="install-dialog" aria-labelledby="install-title">
+    <div class="dialog-head"><h2 id="install-title">安装开包</h2><form method="dialog"><button class="button subtle" aria-label="关闭安装说明">关闭</button></form></div>
+    <p id="install-copy"></p>
+  </dialog>
+  <dialog id="save-dialog" aria-labelledby="save-title">
+    <div class="dialog-head"><h2 id="save-title">文件已准备好</h2><form method="dialog"><button class="button subtle" aria-label="关闭保存窗口">关闭</button></form></div>
+    <p class="save-name" id="save-name"></p>
+    <div class="dialog-actions">
+      <a class="button primary" id="save-file">保存文件</a>
+      <button class="button subtle" id="share-file" type="button" hidden>分享</button>
+    </div>
+    <p class="share-result" id="share-result" role="status"></p>
+  </dialog>
+</body>
+</html>
