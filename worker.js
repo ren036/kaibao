@@ -1,7 +1,7 @@
 import { decodeUaDzip, extractRedDzip, readRedDzip } from './dzip.js';
 import { archiveBase, archiveSignature, archiveTypo, archiveExtension, extensionNotice, headerLength, isTar, safePath,
   maxInput as MAX_INPUT, maxOutput as MAX_OUTPUT,
-  maxEntries as MAX_ENTRIES, passwordError, sizeError } from './formats.js';
+  maxEntries as MAX_ENTRIES, passwordError, sizeError, zipEntryError } from './formats.js';
 import { decodeExtra, sevenZip } from './decoders.js';
 import { checkMemory, isMemoryError, memoryError, memoryMessage } from './memory.js';
 
@@ -382,8 +382,7 @@ async function extractAll({ bytes, source, entries }, password) {
       try {
         data = await readZipEntry(entry.zipEntry, password);
       } catch (error) {
-        if (!verified && entry.zipEntry.encrypted && !isMemoryError(error)) throw passwordError();
-        throw error;
+        throw zipEntryError(error, globalThis.zip, entry.zipEntry, verified);
       }
       if (entry.zipEntry.encrypted) verified = true;
       add(entry, data);

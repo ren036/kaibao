@@ -153,8 +153,8 @@
     <form method="dialog" autocomplete="off">
       <h2 id="password-title">输入解压密码</h2>
       <p><bdi id="password-name"></bdi></p>
-      <input id="password-input" type="password" aria-label="解压密码" placeholder="请输入密码" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" required autofocus>
-      <p id="password-error" role="alert" hidden>密码错误或文件损坏，请重新输入。</p>
+      <input id="password-input" type="password" aria-label="解压密码" placeholder="请输入密码" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" required autofocus>
+      <p id="password-error" role="alert" hidden>未能用这个密码解压，请核对大小写和首尾空格后重试。</p>
       <label><input type="checkbox" id="show-password">显示密码</label>
       <div class="dialog-actions">
         <button type="button" class="button subtle" id="password-cancel">取消</button>

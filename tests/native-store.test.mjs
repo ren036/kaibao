@@ -126,7 +126,7 @@ test('native media preview and export can refer to the original file without loa
   assert.equal(data.size, 0);
 });
 
-test('large iOS extraction reads only signatures, retries passwords and adopts native output without copying', async () => {
+test('successful large iOS extraction reads only signatures and adopts native output without copying', async () => {
   const { bridge, data, fs } = device();
   const item = { name: '照片.zip', path: '/照片.zip', parent: '', id: '1-2-3-4', size: 615723827, depth: 0 };
   bridge.index = JSON.stringify({ items: [item], receipts: [] });
@@ -162,13 +162,13 @@ test('large iOS extraction reads only signatures, retries passwords and adopts n
   const retries = [];
   const progress = [];
   const run = () => store.extractNative(plan, [item], new AbortController().signal,
-    ({ retry }) => { retries.push(retry); return retry ? 'yes' : 'no'; },
+    ({ retry }) => { retries.push(retry); return 'yes'; },
     (...args) => progress.push(args), () => {});
   const commit = bridge.commit;
   bridge.commit = async () => { throw new Error('storage full'); };
   await assert.rejects(run(), /storage full/);
   assert.equal(data.size, 1);
-  assert.deepEqual(retries, [false, true]);
+  assert.deepEqual(retries, [false]);
   assert.deepEqual(progress.at(-1), [456, file.size]);
   bridge.commit = commit;
   const result = await run();
@@ -275,19 +275,19 @@ test('iOS batch save uses one share sheet and clears its temporary copies on fai
   assert.equal(cleanup, 2);
 });
 
-async function mixedDzip(content, password) {
+async function mixedDzip(content, password, zipCrypto = false) {
   const module = await import('../vendor/zip.js');
   const zip = globalThis.zip ?? module.default;
   const writer = new zip.ZipWriter(new zip.Uint8ArrayWriter(), { useWebWorkers: false });
-  await writer.add('片段.mp4', new zip.Uint8ArrayReader(content), { password, level: 0 });
+  await writer.add('片段.mp4', new zip.Uint8ArrayReader(content), { password, zipCrypto, level: 0 });
   const bytes = Buffer.from(await writer.close());
   bytes.write('UA', 0); // PK central directory, UA local header, nonstandard trailer.
   return Buffer.concat([bytes, Buffer.alloc(97)]);
 }
 
-async function compatDevice(bytes, name) {
+async function compatDevice(bytes, name, filename = '测试.dzip') {
   const { bridge, data, fs } = device();
-  const item = { id: '1-2-3-4', name: '测试.dzip', path: '/测试.dzip', parent: '', depth: 0, size: bytes.length };
+  const item = { id: '1-2-3-4', name: filename, path: '/' + filename, parent: '', depth: 0, size: bytes.length };
   const path = 'Application Support/Kaibao/objects/' + item.id;
   bridge.index = JSON.stringify({ items: [item], receipts: [] });
   data.set(path, bytes);
@@ -361,4 +361,62 @@ test('iOS DZIP distinguishes missing footer from memory and storage failures', a
     await assert.rejects(extract(), reason);
   }
   assert.deepEqual(stages, [[0, 0], [0, 0]]);
+});
+
+test('iOS uses the exact submitted ZIP or DZIP password with the second reader before prompting again', async () => {
+  for (const [filename, zipCrypto, failure] of [
+    ['测试.zip', false, 'Password'], ['测试.dzip', true, 'Password'], ['数据.zip', true, 'Invalid']
+  ]) {
+    const password = zipCrypto ? 'AbC00123' : '007012';
+    const bytes = await mixedDzip(Buffer.from('content'), password, zipCrypto);
+    if (filename.endsWith('.zip')) bytes.write('PK', 0);
+    const { bridge, store, extract, stages } = await compatDevice(bytes, filename, filename);
+    const requests = [];
+    bridge.extract = async ({ request }) => {
+      const { password } = JSON.parse(request);
+      requests.push(password);
+      return { data: JSON.stringify({ error: password ? failure : 'Password' }) };
+    };
+    const attempts = [];
+    const result = await extract(({ retry }) => {
+      attempts.push(retry);
+      assert.equal(attempts.length, 1);
+      return password;
+    });
+    assert.deepEqual(requests, ['', password]);
+    assert.deepEqual(attempts, [false]);
+    assert.ok(stages.includes('正在用兼容模式验证密码…'));
+    const [video] = await store.listItems(result.output);
+    assert.equal(await (await store.readFile(video)).text(), 'content');
+    assert.ok(!bridge.index.includes(password));
+  }
+});
+
+test('after both readers reject a password, cancellation cleans up and a new password goes to native first', async () => {
+  const bytes = await mixedDzip(Buffer.from('content'), 'Abc123');
+  const { bridge, data, extract } = await compatDevice(bytes, 'retry-native');
+  const requests = [];
+  bridge.extract = async ({ request }) => {
+    const { password } = JSON.parse(request);
+    requests.push(password);
+    const success = { files: [{ path: 'folder', directory: true }], skipped: 0, format: 'DZIP' };
+    return { data: JSON.stringify(password === 'Abc123' ? success : { error: 'Password' }) };
+  };
+  assert.equal(await extract(({ retry }) => retry ? null : 'bad'), null);
+  assert.equal(data.size, 1);
+  const result = await extract(({ retry }) => retry ? 'Abc123' : 'bad');
+  assert.equal(result.output.name, '测试');
+  assert.deepEqual(requests, ['', 'bad', '', 'bad', 'Abc123']);
+});
+
+test('iOS does not retry passwords after an encrypted entry fails integrity checks', async () => {
+  const bytes = await mixedDzip(Buffer.alloc(2048, 65), 'AbC00123');
+  bytes[500] ^= 1;
+  const { bridge, data, extract } = await compatDevice(bytes, 'bad-auth');
+  bridge.extract = async () => ({ data: JSON.stringify({ error: 'Password' }) });
+  await assert.rejects(extract(({ retry }) => {
+    assert.equal(retry, false);
+    return 'AbC00123';
+  }), /校验/);
+  assert.equal(data.size, 1);
 });

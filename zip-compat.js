@@ -1,4 +1,4 @@
-import { maxEntries, safePath } from './formats.js';
+import { maxEntries, safePath, zipEntryError } from './formats.js';
 import { checkMemory, isMemoryError, memoryError } from './memory.js';
 
 const MiB = 1024 * 1024;
@@ -11,7 +11,7 @@ const signature = (data, offset, kind) => {
 
 // Some writers mix UA and PK markers, or append a trailer of arbitrary
 // length. Use the directory to locate records. Never scan/modify file data.
-async function compatibilityReader(zip, size, read) {
+async function compatibilityReader(zip, size, read, nativeRetry) {
   const tail = await read(Math.max(0, size - MiB), Math.min(size, MiB));
   const end = view(tail);
   let pos = tail.length - 22;
@@ -24,6 +24,7 @@ async function compatibilityReader(zip, size, read) {
   const start = end.getUint32(pos + 16, true);
   const footer = size - tail.length + pos;
   if (count === 0xffff || start === 0xffffffff || length === 0xffffffff) {
+    if (nativeRetry) return;
     throw new Error('兼容模式暂不支持这种 ZIP64 目录。');
   }
   if (end.getUint32(pos + 4, true) || end.getUint16(pos + 8, true) !== count) {
@@ -50,6 +51,7 @@ async function compatibilityReader(zip, size, read) {
     const offset = central.getUint32(cursor + 42, true) + shift;
     if (flags & 0x2040) throw new Error('这个压缩包使用了暂不支持的加密方式。');
     if (packed === 0xffffffff || central.getUint32(cursor + 24, true) === 0xffffffff) {
+      if (nativeRetry) return;
       throw new Error('兼容模式暂不支持这种 ZIP64 目录。');
     }
     if (central.getUint16(cursor + 34, true) || offset + 30 + packed > start + shift ||
@@ -95,7 +97,7 @@ async function compatibilityReader(zip, size, read) {
 
 // Use the existing native catalog transaction and stream directly into its
 // staged objects. No temporary ZIP or complete output Blob is needed.
-export async function extractCompatibleZip({ source, format, signal, read, prompt, progress, save }) {
+export async function extractCompatibleZip({ source, format, signal, read, prompt, progress, save, initialPassword = '' }) {
   const module = await import('./vendor/zip.js');
   const zip = globalThis.zip ?? module.default;
   function check() {
@@ -107,13 +109,14 @@ export async function extractCompatibleZip({ source, format, signal, read, promp
     const bytes = await read(offset, length);
     if (bytes.length !== length) throw new Error('读取压缩包时文件长度不符，请重新导入。');
     return bytes;
-  });
+  }, Boolean(initialPassword));
+  if (!reader) return;
   const archive = new zip.ZipReader(reader, { useWebWorkers: false });
   try {
     const files = [];
     const used = new Set();
     let total = 0, done = 0, skipped = 0, encrypted = false;
-    let password = '', last = 0;
+    let password = initialPassword, last = 0, verified = false;
     for await (const entry of archive.getEntriesGenerator()) {
       check();
       const path = safePath(entry.filename);
@@ -127,6 +130,9 @@ export async function extractCompatibleZip({ source, format, signal, read, promp
       const file = { path, directory: entry.directory };
       files.push(file);
       if (entry.directory) continue;
+      // Native ZIP supports additional codecs (e.g. bzip2). Keep the
+      // native password retry available when zip.js cannot decode a file.
+      if (initialPassword && ![0, 8, 9].includes(entry.compressionMethod)) return;
       encrypted ||= entry.encrypted;
       const size = entry.uncompressedSize;
       if (!Number.isSafeInteger(size) || size < 0) throw directoryError();
@@ -161,24 +167,24 @@ export async function extractCompatibleZip({ source, format, signal, read, promp
             if (signal.aborted) throw signal.reason;
             if (writeError) throw writeError;
             if (isMemoryError(error)) throw memoryError();
-            if (entry.encrypted && error.message === zip.ERR_INVALID_PASSWORD) throw error;
-            if (error.message === zip.ERR_INVALID_SIGNATURE) throw new Error('文件校验未通过，已撤销本次解压。');
-            if (error.message === zip.ERR_UNSUPPORTED_ENCRYPTION) throw new Error('暂不支持这个包的加密方式。');
-            if (error.message === zip.ERR_UNSUPPORTED_COMPRESSION) throw new Error('暂不支持压缩方法 ' + entry.compressionMethod + '。');
+            const mapped = zipEntryError(error, zip, entry, verified);
+            if (mapped !== error) throw mapped;
             if (error.name === 'QuotaExceededError' || /[\u3400-\u9fff]|space|disk full/i.test(error.message)) throw error;
             throw new Error('读取压缩数据失败（' + format + '，方法 ' + entry.compressionMethod + '）。');
           }
           if (written !== size) throw new Error('文件解压后的大小与目录不符。');
+          if (entry.encrypted) verified = true;
         }
       };
     }
     if (!files.length) throw new Error('压缩包中没有可安全解压的条目。');
+    if (initialPassword && !encrypted) throw new Error('压缩包的加密标记不一致，无法验证密码。');
     // Reduce native bridge calls for stored videos without changing zip.js
     // global settings used by document previews.
     reader.chunkSize = 512 * 1024;
     for (;;) {
       check();
-      if (encrypted) {
+      if (encrypted && !initialPassword) {
         password = await prompt({ name: source.name, retry: Boolean(password) });
         check();
         if (!password) return null;
@@ -189,7 +195,8 @@ export async function extractCompatibleZip({ source, format, signal, read, promp
         const output = await save(files);
         return { output, skipped, encrypted: 0, format };
       } catch (error) {
-        if (!encrypted || error.message !== zip.ERR_INVALID_PASSWORD) throw error;
+        if (!encrypted || error.message !== 'PASSWORD') throw error;
+        if (initialPassword) return { error: 'Password' };
       }
     }
   } catch (error) {

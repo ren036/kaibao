@@ -150,6 +150,27 @@ test('unpacking validates the password while reading each encrypted file once', 
   assert.deepEqual(await Promise.all(result.files.map(file => file.blob.text())), names);
 });
 
+test('a damaged encrypted ZIP reports failed integrity instead of asking for the same password', async () => {
+  const writer = new zip.ZipWriter(new zip.Uint8ArrayWriter(), { useWebWorkers: false });
+  await writer.add('data.txt', new zip.TextReader('text'.repeat(500)), { password: 'test123', level: 0 });
+  const bytes = await writer.close();
+  bytes[450] ^= 1;
+  const result = await unpack({ file: part('test.zip', bytes) }, ['test123']);
+  assert.deepEqual(result.prompts, [false]);
+  assert.equal(result.kind, 'error');
+  assert.match(result.message, /校验/);
+});
+
+test('one valid encrypted entry followed by a different password does not restart the archive', async () => {
+  const writer = new zip.ZipWriter(new zip.Uint8ArrayWriter(), { useWebWorkers: false });
+  await writer.add('one.txt', new zip.TextReader('one'), { password: 'one123' });
+  await writer.add('two.txt', new zip.TextReader('two'), { password: 'two456' });
+  const result = await unpack({ file: part('test.zip', await writer.close()) }, ['one123']);
+  assert.deepEqual(result.prompts, [false]);
+  assert.equal(result.kind, 'error');
+  assert.match(result.message, /多个密码/);
+});
+
 test('ordinary ZIPs preserve nested archives and relative paths as files', async () => {
   const file = part('example.zip', await readFile(new URL('../assets/example.zip', import.meta.url)));
   const result = await unpack({ file });

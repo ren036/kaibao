@@ -235,18 +235,22 @@ export async function extractNative(plan, siblings, signal, passwordPrompt, prog
       }
     }
     if (signal.aborted) throw signal.reason;
-    // Older iOS engines reject some DZIP directory layouts before they can
-    // report whether a password is needed. Retry only single-volume ZIP data.
-    if (!split && !password && result.error === 'Invalid' &&
-        (format === 'DZIP' || (format === 'ZIP' && /\.dzip$/i.test(name)))) {
+    // A native ZIP reader can reject a supported archive before or after
+    // asking for a password. Give the other reader the exact same input.
+    const zip = format === 'DZIP' || format === 'ZIP';
+    const dzip = format === 'DZIP' || /\.dzip$/i.test(name);
+    if (!split && zip && ((result.error === 'Invalid' && (dzip || password)) ||
+        (result.error === 'Password' && password))) {
       const { extractCompatibleZip } = await import('./zip-compat.js');
-      progress(0, 0, '正在检查兼容格式…');
+      progress(0, 0, password ? '正在用兼容模式验证密码…' : '正在检查兼容格式…');
       const retry = await extractCompatibleZip({
-        source, format, signal, prompt: passwordPrompt, progress,
+        source, format, signal, prompt: passwordPrompt, progress, initialPassword: password,
         read: (offset, length) => native.readRange(source, signal, offset, length),
         save: files => saveFolder(source, siblings, files, signal, false, saving)
       });
-      return retry && { ...retry, notice: extensionNotice(name, format) };
+      // An unavailable fallback (e.g. ZIP64) leaves the native diagnosis intact.
+      if (retry?.error === 'Password') result.error = 'Password';
+      else if (retry !== undefined) return retry && { ...retry, notice: extensionNotice(name, format) };
     }
     // Some older RAR archives report a corrupt header for an incorrect password.
     if (result.error === 'Invalid' && password && format === 'RAR') result.error = 'Password';

@@ -7,6 +7,20 @@ export const maxEntries = 10000;
 export const passwordError = () => new Error('PASSWORD');
 export const sizeError = () => new RangeError('解压结果超过 192 MiB，请在电脑上解压。');
 
+// Only a password rejection warrants another prompt. A verified earlier
+// entry means retrying the entire archive with one password cannot help.
+export function zipEntryError(error, zip, entry, verified) {
+  if (entry.encrypted && error.message === zip.ERR_INVALID_PASSWORD) {
+    return verified ? new Error('部分文件已通过密码验证，其他文件未通过。暂不支持同一包内使用多个密码。') : passwordError();
+  }
+  if (error.message === zip.ERR_INVALID_SIGNATURE) return new Error('文件校验未通过，已停止解压。');
+  if (error.message === zip.ERR_UNSUPPORTED_ENCRYPTION || error.message === zip.ERR_INVALID_ENCRYPTION_STRENGTH) {
+    return new Error('暂不支持这个包的加密方式。');
+  }
+  if (error.message === zip.ERR_UNSUPPORTED_COMPRESSION) return new Error('暂不支持压缩方法 ' + entry.compressionMethod + '。');
+  return error;
+}
+
 export function safePath(raw) {
   const normalized = raw.replaceAll('\\', '/').replace(/^(?:\.\/)+/, '').replace(/\/+$/, '');
   if (normalized.length > 1024) return null;
