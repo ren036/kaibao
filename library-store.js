@@ -57,6 +57,22 @@ export function readFile(item, signal, limit) {
   return native ? native.read(item, signal, limit) : readLegacyFile(item);
 }
 
+export async function archiveReader(item, signal) {
+  const file = native ? null : await readLegacyFile(item);
+  return async (offset, length) => {
+    if (signal.aborted) throw signal.reason;
+    if (offset < 0 || length < 0 || offset + length > item.size || length > 2 * 1024 * 1024) {
+      throw new RangeError('诊断范围超出限制。');
+    }
+    checkMemory();
+    const bytes = native ? await native.readRange(item, signal, offset, length)
+      : new Uint8Array(await file.slice(offset, offset + length).arrayBuffer());
+    if (signal.aborted) throw signal.reason;
+    if (bytes.length !== length) throw new Error('文件读取不完整。');
+    return bytes;
+  };
+}
+
 export function exportFile(item) {
   return native ? native.reference(item) : readLegacyFile(item);
 }
@@ -192,7 +208,7 @@ export async function importFile(parent, files, { shared = false, token } = {}) 
 
 // The native engine returns metadata for staged files. A failed catalog
 // commit must also discard those objects.
-export async function extractNative(plan, siblings, signal, passwordPrompt, progress, saving) {
+export async function extractNative(plan, siblings, signal, passwordPrompt, progress, saving, engine = () => {}) {
   const { name, source, split, size, volumes } = plan;
   const header = new Uint8Array(Math.min(size, headerLength));
   let offset = 0;
@@ -218,6 +234,7 @@ export async function extractNative(plan, siblings, signal, passwordPrompt, prog
   for (;;) {
     if (signal.aborted) throw signal.reason;
     progress(0, 0);
+    engine('原生');
     const result = await native.extract(volumes, {
       format, split, name: named ? archiveBase(name) : name, password
     }, signal, progress);
@@ -242,6 +259,7 @@ export async function extractNative(plan, siblings, signal, passwordPrompt, prog
     if (!split && zip && ((result.error === 'Invalid' && (dzip || password)) ||
         (result.error === 'Password' && password))) {
       const { extractCompatibleZip } = await import('./zip-compat.js');
+      engine('原生 → ZIP 兼容');
       progress(0, 0, password ? '正在用兼容模式验证密码…' : '正在检查兼容格式…');
       const retry = await extractCompatibleZip({
         source, format, signal, prompt: passwordPrompt, progress, initialPassword: password,
@@ -251,13 +269,15 @@ export async function extractNative(plan, siblings, signal, passwordPrompt, prog
       // An unavailable fallback (e.g. ZIP64) leaves the native diagnosis intact.
       if (retry?.error === 'Password') result.error = 'Password';
       else if (retry !== undefined) return retry && { ...retry, notice: extensionNotice(name, format) };
+      else engine('原生（兼容模式不可用）');
     }
     // Some older RAR archives report a corrupt header for an incorrect password.
-    if (result.error === 'Invalid' && password && format === 'RAR') result.error = 'Password';
+    const ambiguous = result.error === 'Invalid' && password && format === 'RAR';
+    if (ambiguous) result.error = 'Password';
     switch (result.error) {
       case 'Cancel': return null;
       case 'Password':
-        password = await passwordPrompt({ name, retry: Boolean(password) });
+        password = await passwordPrompt({ name, retry: Boolean(password), ambiguous });
         if (signal.aborted) throw signal.reason;
         if (!password) return null;
         break;

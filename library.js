@@ -1,11 +1,12 @@
 import {
-  createFolder, exportFile, extensionStart, importFile, listItems, mediaUrl, readFile, removeItem,
+  archiveReader, createFolder, exportFile, extensionStart, importFile, listItems, mediaUrl, readFile, removeItem,
   extractNative, receiveShared, renameItem, saveFolder, transferItems, removeItems
 } from './library-store.js';
 import { isNativeIOS, shareOnIOS } from './save.js';
 import { previewType } from './preview.js';
 import { checkMemory, isMemoryError, memoryError, memoryMessage, watchMemory } from './memory.js';
 import { archiveExtension, archiveInput, archivePlan, archiveSignature, archiveTypo, headerLength, maxInput, volumeKey } from './formats.js';
+import { showDiagnosis } from './diagnostics.js';
 
 const get = id => document.getElementById(id);
 const pageSize = 100;
@@ -50,6 +51,21 @@ function errorText(error) {
   if (error.name === 'ConstraintError') return '已有同名文件或文件夹，请使用其他名称。';
   if (error instanceof Error && /[\u3400-\u9fff]/u.test(error.message)) return error.message;
   return '无法访问本机存储，请检查可用空间和浏览器的网站数据设置。';
+}
+
+function failureStage(error, stage) {
+  const text = errorText(error);
+  if (isMemoryError(error)) return '内存不足';
+  if (/存储空间不足|空间不足/.test(text)) return '存储空间不足';
+  if (/写入|保存文件/.test(text)) return '写入文件失败';
+  if (/多个密码/.test(text)) return '部分文件密码验证失败';
+  if (/加密方式|加密标记/.test(text)) return '加密方式无法识别';
+  if (/文件校验/.test(text)) return '文件校验失败';
+  if (/结束记录|包尾/.test(text)) return '读取包尾失败';
+  if (/文件头|压缩包目录/.test(text)) return '读取文件头或目录失败';
+  if (/压缩方法|暂不支持/.test(text)) return '格式或算法不支持';
+  if (/超过|上限/.test(text)) return '超出安全限制';
+  return stage;
 }
 
 function editName(parent, item, done, editSuffix = false) {
@@ -99,6 +115,10 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
   const pathDialog = get('path-dialog');
   const status = get('folder-status');
   const rename = get('folder-rename');
+  const diagnose = get('folder-diagnose');
+  const passwordDiagnosis = get('password-diagnose');
+  const attempts = new Map();
+  const inspect = item => showDiagnosis(item, items, attempts.get(item.id), formatBytes, archiveReader);
   const dialog = get('item-dialog');
   const parents = [];
   const recognized = new Set();
@@ -118,10 +138,14 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
     status.classList.toggle('error', error);
     rename.hidden = true;
     rename.onclick = null;
+    diagnose.hidden = true;
+    diagnose.onclick = null;
   }
 
   function archiveError(item, text) {
     message(text, true);
+    diagnose.hidden = false;
+    diagnose.onclick = () => inspect(item);
     if (text !== memoryMessage && archiveTypo(item.name)) {
       rename.hidden = false;
       rename.onclick = () => editName(current, item, reveal, true);
@@ -365,6 +389,18 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
   async function extractToFolder(item, batch = '') {
     const controller = new AbortController();
     const { signal } = controller;
+    let stage = '检查文件或分卷失败', engine;
+    const remember = (stage, failed = true) => {
+      attempts.delete(item.id);
+      attempts.set(item.id, { stage, engine, failed });
+      if (attempts.size > 64) attempts.delete(attempts.keys().next().value);
+    };
+    const promptUser = (target, data) => {
+      if (data.retry) remember(data.ambiguous ? '密码或文件头校验失败' : '密码验证未通过');
+      passwordDiagnosis.hidden = !data.retry;
+      passwordDiagnosis.onclick = () => inspect(item);
+      askPassword(target, data);
+    };
     const unwatch = watchMemory(() => {
       controller.abort(memoryError());
       if (get('password-dialog').open) get('password-dialog').close();
@@ -390,6 +426,7 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
       percent.textContent = total ? Math.floor(bar.value) + '%' : '';
     };
     const saving = () => {
+      stage = '保存文件失败';
       title.textContent = '正在保存到本机…';
       cancel.disabled = true;
       bar.value = 100;
@@ -410,8 +447,11 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
         dialog.showModal();
       }
       if (isNativeIOS) {
-        const prompt = data => new Promise(resolve => askPassword({ postMessage: answer => resolve(answer.value) }, data));
-        result = await extractNative(plan, items, signal, prompt, progress, saving);
+        const prompt = data => new Promise(resolve => promptUser({ postMessage: answer => resolve(answer.value) }, data));
+        result = await extractNative(plan, items, signal, prompt, progress, saving, name => {
+          engine = name;
+          stage = '解码或校验失败';
+        });
         if (result === null) return batch ? null : message('已取消解压');
         output = result?.output;
       }
@@ -424,7 +464,9 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
           title.textContent = '正在解压';
           detail.textContent = '正在读取压缩包…';
         }
-        result = await unpack(input, askPassword, (done, total) => {
+        engine = '网页解压';
+        stage = '解码或校验失败';
+        result = await unpack(input, promptUser, (done, total) => {
           if (!batch) return message('正在解压 ' + done + ' / ' + total + ' 项…');
           bar.value = 100 * done / total;
           detail.textContent = done + ' / ' + total + ' 项';
@@ -433,19 +475,23 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
         if (!result) return batch ? null : message('已取消解压');
         checkMemory();
         if (batch) saving();
+        stage = '保存文件失败';
         message('正在保存到本机…');
         output = await saveFolder(input.source, items, result.files, signal);
       }
     } catch (error) {
       if (get('password-dialog').open) get('password-dialog').close();
       if (signal.aborted && !isMemoryError(signal.reason)) return batch ? null : message('已取消解压');
+      remember(failureStage(signal.reason || error, stage));
       if (batch) throw signal.aborted ? memoryError() : error;
       return archiveError(item, signal.aborted ? memoryMessage : errorText(error));
     } finally {
       unwatch();
+      passwordDiagnosis.onclick = null;
       if (dialog.open) dialog.close();
       cancel.onclick = dialog.oncancel = null;
     }
+    remember('已完成', false);
     const skipped = result.skipped + result.encrypted;
     const notices = [];
     if (result.notice) notices.push(result.notice);
@@ -456,7 +502,7 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
     locateFolder(output, notices);
   }
 
-  function options(item) {
+  function options(item, archive) {
     get('item-title').textContent = item.name;
     const action = (id, handler) => {
       get(id).onclick = () => {
@@ -465,6 +511,8 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
       };
     };
     get('item-save').hidden = item.directory;
+    get('item-diagnose').hidden = !archive && !attempts.has(item.id);
+    action('item-diagnose', () => inspect(item));
     action('item-rename', () => editName(current, item, reveal));
     action('item-copy', () => chooseDestination([item], true));
     action('item-move', () => chooseDestination([item], false));
@@ -677,7 +725,7 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
     more.className = 'button text-button item-more';
     more.textContent = '···';
     more.setAttribute('aria-label', '更多操作 ' + item.name);
-    more.onclick = () => options(item);
+    more.onclick = () => options(item, archive);
     li.append(more);
     return li;
   }

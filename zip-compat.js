@@ -9,15 +9,20 @@ const signature = (data, offset, kind) => {
   return (mark === 0x4155 || mark === 0x4b50) && data.getUint16(offset + 2, true) === kind;
 };
 
+export function findZipEnd(tail) {
+  const end = view(tail);
+  for (let pos = tail.length - 22; pos >= 0; pos--) {
+    if (signature(end, pos, 0x0605) && pos + 22 + end.getUint16(pos + 20, true) <= tail.length) return pos;
+  }
+  return -1;
+}
+
 // Some writers mix UA and PK markers, or append a trailer of arbitrary
 // length. Use the directory to locate records. Never scan/modify file data.
 async function compatibilityReader(zip, size, read, nativeRetry) {
   const tail = await read(Math.max(0, size - MiB), Math.min(size, MiB));
   const end = view(tail);
-  let pos = tail.length - 22;
-  for (; pos >= 0; pos--) {
-    if (signature(end, pos, 0x0605) && pos + 22 + end.getUint16(pos + 20, true) <= tail.length) break;
-  }
+  const pos = findZipEnd(tail);
   if (pos < 0) throw new Error('未找到 ZIP 或 DZIP 的结束记录。请核对网盘文件大小和分卷（包尾）。');
   const count = end.getUint16(pos + 10, true);
   const length = end.getUint32(pos + 12, true);

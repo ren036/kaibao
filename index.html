@@ -118,6 +118,7 @@
       <button class="button subtle more" id="folder-more" type="button" hidden>显示更多</button>
       <footer id="folder-footer">
         <p id="folder-status" role="status" aria-live="polite"></p>
+        <button class="button subtle" id="folder-diagnose" type="button" hidden>诊断</button>
         <button class="button subtle" id="folder-rename" type="button" hidden>重命名</button>
       </footer>
       <div id="batch-actions" role="group" aria-label="批量操作" hidden>
@@ -155,7 +156,10 @@
       <p><bdi id="password-name"></bdi></p>
       <input id="password-input" type="password" aria-label="解压密码" placeholder="请输入密码" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" required autofocus>
       <p id="password-error" role="alert" hidden>未能用这个密码解压，请核对大小写和首尾空格后重试。</p>
-      <label><input type="checkbox" id="show-password">显示密码</label>
+      <div class="password-options">
+        <label><input type="checkbox" id="show-password">显示密码</label>
+        <button type="button" class="button text-button" id="password-diagnose" hidden>压缩包诊断</button>
+      </div>
       <div class="dialog-actions">
         <button type="button" class="button subtle" id="password-cancel">取消</button>
         <button type="submit" class="button primary" value="open">确定</button>
@@ -175,8 +179,23 @@
         <svg aria-hidden="true"><use href="#move-icon"/></svg>移动
       </button>
     </div>
+    <button type="button" class="button subtle" id="item-diagnose">压缩包诊断</button>
     <button type="button" class="button subtle" id="item-save">保存到设备</button>
     <button type="button" class="button" id="item-remove">从开包移除</button>
+  </dialog>
+  <dialog id="diagnosis-dialog" aria-labelledby="diagnosis-title">
+    <div class="dialog-head">
+      <h2 id="diagnosis-title">压缩包诊断</h2>
+      <form method="dialog"><button class="button round" aria-label="关闭诊断"><svg aria-hidden="true"><use href="#cross"/></svg></button></form>
+    </div>
+    <div id="diagnosis-result" aria-live="polite">
+      <div id="diagnosis-summary"></div>
+      <dl id="diagnosis-fields"></dl>
+      <p id="diagnosis-note"></p>
+    </div>
+    <p id="diagnosis-privacy"><svg aria-hidden="true"><use href="#shield"/></svg>仅在本机检查，不含文件名和密码</p>
+    <button class="button primary" type="button" id="diagnosis-copy" disabled>复制诊断结果</button>
+    <p id="diagnosis-feedback" role="status"></p>
   </dialog>
   <dialog id="path-dialog" aria-labelledby="path-title">
     <div class="dialog-head">
@@ -278,6 +297,10 @@
       <h3>如何打开分卷和加密包？</h3>
       <p>可一次多选导入 .7z.001、.zip.001、.001、.part1.rar 等各组分卷。.z01 需配套 .zip，.r00 需配套 .rar。保留原卷名，将同一组放在同一目录。</p>
       <p>打开加密包时输入密码。开包不保存密码，解压后的文件会以明文保存在「我的文件」中。</p>
+    </section>
+    <section>
+      <h3>如何诊断压缩包？</h3>
+      <p>点压缩包右侧的「···」选择「压缩包诊断」。密码验证失败后也可以直接查看。诊断只读取本机文件的部分信息，不会解压或上传文件。可复制结果，也可截图。</p>
     </section>
     <section>
       <h3>如何整理文件？</h3>
