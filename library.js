@@ -2,7 +2,7 @@ import {
   archiveReader, createFolder, exportFile, extensionStart, importFile, listItems, mediaUrl, readFile, removeItem,
   extractNative, receiveShared, renameItem, saveFolder, transferItems, removeItems
 } from './library-store.js';
-import { isNativeIOS, shareOnIOS } from './save.js';
+import { isNativeIOS, shareOnIOS, webShareFile } from './save.js';
 import { previewType } from './preview.js';
 import { checkMemory, isMemoryError, memoryError, memoryMessage, watchMemory } from './memory.js';
 import { archiveExtension, archiveInput, archivePlan, archiveSignature, archiveTypo, headerLength, maxInput, volumeKey } from './formats.js';
@@ -45,12 +45,12 @@ function unpack({ file, parts, split, rawCandidate }, askPassword, progress, sig
   });
 }
 
-function errorText(error) {
+function errorText(error, fallback = '无法访问本机存储，请检查可用空间和浏览器的网站数据设置。') {
   if (error.name === 'QuotaExceededError' || /no space|disk full|out of space/i.test(error.message)) return '本机存储空间不足，请先释放空间。';
   if (isMemoryError(error)) return memoryMessage;
   if (error.name === 'ConstraintError') return '已有同名文件或文件夹，请使用其他名称。';
   if (error instanceof Error && /[\u3400-\u9fff]/u.test(error.message)) return error.message;
-  return '无法访问本机存储，请检查可用空间和浏览器的网站数据设置。';
+  return fallback;
 }
 
 function failureStage(error, stage) {
@@ -502,6 +502,30 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
     locateFolder(output, notices);
   }
 
+  async function shareFiles(entries) {
+    message('正在准备分享 ' + entries.length + ' 个文件…');
+    try {
+      if (isNativeIOS) {
+        // Share the stored originals by reference, including encrypted archives.
+        await shareOnIOS(entries.map(item => ({ name: item.name, blob: exportFile(item) })));
+      } else {
+        const [item] = entries;
+        const blob = await exportFile(item);
+        const file = webShareFile(blob, item.name);
+        if (!file) {
+          message();
+          return save({ blob, name: item.name });
+        }
+        await navigator.share({ files: [file] });
+      }
+      if (selecting) cancelSelection();
+      else message();
+    } catch (error) {
+      if (error.name === 'AbortError' || error.message === 'Share canceled') return message();
+      message(errorText(error, '分享未完成，请重试或选择「保存到设备」后再发送。'), true);
+    }
+  }
+
   function options(item, archive) {
     get('item-title').textContent = item.name;
     const action = (id, handler) => {
@@ -511,11 +535,13 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
       };
     };
     get('item-save').hidden = item.directory;
+    get('item-share').hidden = item.directory || (!isNativeIOS && !(navigator.share && navigator.canShare));
     get('item-diagnose').hidden = !archive && !attempts.has(item.id);
     action('item-diagnose', () => inspect(item));
     action('item-rename', () => editName(current, item, reveal));
     action('item-copy', () => chooseDestination([item], true));
     action('item-move', () => chooseDestination([item], false));
+    action('item-share', () => shareFiles([item]));
     action('item-save', async () => save({ blob: await exportFile(item), name: item.name }));
     action('item-remove', async () => {
       const warning = item.directory ? '文件夹里的所有内容也会移除。' : '设备上的原文件不受影响。';
@@ -605,17 +631,7 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
   };
   get('batch-copy').onclick = () => chooseDestination(chosen(), true);
   get('batch-move').onclick = () => chooseDestination(chosen(), false);
-  get('batch-save').onclick = () => run(async () => {
-    const entries = chosen();
-    message('正在准备 ' + entries.length + ' 个文件…');
-    try {
-      await shareOnIOS(entries.map(item => ({ name: item.name, blob: exportFile(item) })));
-      cancelSelection();
-    } catch (error) {
-      if (error.message === 'Share canceled') return message();
-      throw error;
-    }
-  });
+  get('batch-save').onclick = () => run(() => shareFiles(chosen()));
   get('batch-remove').onclick = () => {
     const entries = chosen();
     const folders = entries.filter(item => item.directory).length;

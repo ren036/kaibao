@@ -1,5 +1,5 @@
 import { createFilePreview } from './preview.js';
-import { bindSaveLink, isNativeIOS } from './save.js';
+import { bindSaveLink, isNativeIOS, webShareFile } from './save.js';
 import { createLibrary } from './library.js';
 
 const get = id => document.getElementById(id);
@@ -48,8 +48,8 @@ function showSave({ blob, name }) {
   bindSaveLink(link, blob, name, get('share-result'));
   get('save-name').textContent = name + ' · ' + formatBytes(blob.size);
   if (!isNativeIOS) {
-    shareFile = new File([blob], name, { type: blob.type || 'application/octet-stream' });
-    get('share-file').hidden = !navigator.canShare?.({ files: [shareFile] });
+    shareFile = webShareFile(blob, name);
+    get('share-file').hidden = !shareFile;
   }
   get('share-result').textContent = '';
   saveDialog.showModal();

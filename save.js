@@ -27,6 +27,12 @@ export async function writeBlob(file, blob, signal, append = false) {
   return uri;
 }
 
+export function webShareFile(blob, name) {
+  if (!navigator.share || !navigator.canShare) return null;
+  const file = new File([blob], name, { type: blob.type || 'application/octet-stream' });
+  return navigator.canShare({ files: [file] }) ? file : null;
+}
+
 export async function shareOnIOS(entries) {
   const { Filesystem, Share } = window.Capacitor.Plugins;
   const folder = 'kaibao-' + crypto.getRandomValues(new Uint32Array(4)).join('-');

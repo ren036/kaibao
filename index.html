@@ -17,6 +17,7 @@
   <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" class="symbols" aria-hidden="true">
     <symbol id="chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
     <symbol id="cross" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="share-icon" viewBox="0 0 24 24"><path d="M12 15V2m-4 4 4-4 4 4M8 10H5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1h-3"/></symbol>
     <symbol id="copy-icon" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></symbol>
     <symbol id="move-icon" viewBox="0 0 24 24"><path d="M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z M8 13.5h8m-3-3 3 3-3 3"/></symbol>
     <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2c2 1.7 5.4 3 8 3.5v6c0 5-4 8.5-8 10.5-4-2-8-5.5-8-10.5v-6C6.6 5 10 3.7 12 2Z"/><path d="m8.5 12 2.3 2.3 4.7-5"/></symbol>
@@ -125,7 +126,7 @@
         <button type="button" class="button" id="batch-copy"><svg aria-hidden="true"><use href="#copy-icon"/></svg>复制</button>
         <button type="button" class="button" id="batch-move"><svg aria-hidden="true"><use href="#move-icon"/></svg>移动</button>
         <button type="button" class="button" id="batch-extract"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V5h18v4M4 9h16v11H4zM12 16v-5m-3 3 3-3 3 3"/></svg>解压</button>
-        <button type="button" class="button" id="batch-save" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>保存</button>
+        <button type="button" class="button" id="batch-save" hidden><svg aria-hidden="true"><use href="#share-icon"/></svg>分享</button>
         <button type="button" class="button" id="batch-remove"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>移除</button>
       </div>
     </section>
@@ -177,6 +178,9 @@
       </button>
       <button type="button" class="button subtle" id="item-move">
         <svg aria-hidden="true"><use href="#move-icon"/></svg>移动
+      </button>
+      <button type="button" class="button subtle" id="item-share" hidden>
+        <svg aria-hidden="true"><use href="#share-icon"/></svg>分享
       </button>
     </div>
     <button type="button" class="button subtle" id="item-diagnose">压缩包诊断</button>
@@ -317,7 +321,8 @@
       <p>点「导入」旁的文件夹加号新建文件夹。点文件或文件夹旁的「···」可以重命名、复制或移动。选择位置时点左箭头返回上一级，也可以新建文件夹。</p>
     </section>
     <section>
-      <h3>如何保存到手机？</h3>
+      <h3>如何分享或保存文件？</h3>
+      <p>点文件右侧的「···」→「分享」，在系统面板中选择接收应用。分享压缩包会发送原包，无需先解压。iOS 版还可以多选文件后点「分享」，一次发送或保存多个文件。</p>
       <p>点文件右侧的「···」选择「保存到设备」。要保存压缩包里的单个文件，请先解压，再进入生成的文件夹选择该文件。</p>
     </section>
     <section>

@@ -254,6 +254,44 @@ test('batch transfer preserves archive links, rolls back failed copies and check
   assert.deepEqual(await lib.listItems(null), [target]);
 });
 
+test('iOS shares the original archive by file URL and cleans only the temporary copy, even on cancel', async () => {
+  const { fs, data } = device();
+  const { shareOnIOS } = await import('../save.js');
+  const item = { name: '测试 资料.dzip', id: '1-2-3-4', size: 8 };
+  const blob = createNativeStore().reference(item);
+  const original = Buffer.from([85, 65, 3, 4, 255, 0, 8, 0]);
+  data.set(blob.nativeFile.path, original);
+  fs.readFile = async () => assert.fail('must not load the archive into JavaScript');
+  const copy = fs.copy;
+  fs.copy = async request => {
+    assert.equal(request.directory, 'LIBRARY');
+    assert.equal(request.toDirectory, 'CACHE');
+    await copy(request);
+    return { uri: 'file:///' + encodeURI(request.to) };
+  };
+  let folder, cancel = false;
+  fs.mkdir = async ({ path }) => { folder = path; };
+  fs.rmdir = async ({ path, directory, recursive }) => {
+    assert.equal(path, folder);
+    assert.equal(directory, 'CACHE');
+    assert.ok(recursive);
+    data.delete(path + '/' + item.name);
+  };
+  window.Capacitor.Plugins.Share = { async share({ files }) {
+    const temp = folder + '/' + item.name;
+    assert.deepEqual(files, ['file:///' + encodeURI(temp)]);
+    assert.deepEqual(data.get(temp), original);
+    if (cancel) throw new Error('Share canceled');
+  } };
+  const share = () => shareOnIOS([{ name: item.name, blob }]);
+  await share();
+  assert.deepEqual([...data.keys()], [blob.nativeFile.path]);
+  cancel = true;
+  await assert.rejects(share(), /Share canceled/);
+  assert.deepEqual([...data.keys()], [blob.nativeFile.path]);
+  assert.deepEqual(data.get(blob.nativeFile.path), original);
+});
+
 test('iOS batch save uses one share sheet and clears its temporary copies on failure', async () => {
   const { fs } = device();
   const { shareOnIOS } = await import('../save.js');
