@@ -1,5 +1,5 @@
 import { createFilePreview } from './preview.js';
-import { bindSaveLink, isNativeIOS, webShareFile } from './save.js';
+import { bindSaveLink, isNative, isNativeAndroid, isNativeIOS, webShareFile } from './save.js';
 import { createLibrary } from './library.js';
 
 const get = id => document.getElementById(id);
@@ -12,7 +12,7 @@ const library = createLibrary({ formatBytes, preview: showPreview, save: showSav
 let locked = false;
 let shareFile;
 
-if (isNativeIOS) {
+if (isNative) {
   get('extract-limits').textContent = 'ZIP、常见 DZIP、RAR、7Z、TAR 等支持大文件分块解压。单次输出最多 32 GiB，需额外保留 128 MiB 可用空间。其他格式仍限输入 128 MiB、输出 192 MiB。';
 }
 
@@ -44,10 +44,10 @@ saveDialog.addEventListener('close', () => {
 
 function showSave({ blob, name }) {
   const link = get('save-file');
-  link.href = isNativeIOS ? '#' : URL.createObjectURL(blob);
+  link.href = isNative ? '#' : URL.createObjectURL(blob);
   bindSaveLink(link, blob, name, get('share-result'));
   get('save-name').textContent = name + ' · ' + formatBytes(blob.size);
-  if (!isNativeIOS) {
+  if (!isNative) {
     shareFile = webShareFile(blob, name);
     get('share-file').hidden = !shareFile;
   }
@@ -96,7 +96,7 @@ for (const dialog of document.querySelectorAll('dialog')) {
   });
 }
 get('my-files').addEventListener('click', () => library.open());
-get('pick').addEventListener('click', () => fileInput.click());
+get('pick').addEventListener('click', library.pick);
 fileInput.addEventListener('change', () => {
   const files = [...fileInput.files];
   fileInput.value = '';
@@ -145,7 +145,7 @@ get('share-file').addEventListener('click', async () => {
 let installEvent;
 const install = get('install');
 const isInstalled = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-install.hidden = isNativeIOS || isInstalled();
+install.hidden = isNative || isInstalled();
 window.addEventListener('beforeinstallprompt', event => {
   event.preventDefault();
   installEvent = event;
@@ -174,7 +174,9 @@ install.addEventListener('click', async () => {
   get('install-dialog').showModal();
 });
 
-if (isNativeIOS) {
+if (isNativeAndroid) {
+  get('offline-note').textContent = '安卓原生版 · 离线资源已内置，可直接解压本机文件。';
+} else if (isNativeIOS) {
   let checking = false;
   let again = false;
   async function checkInbox() {

@@ -1,4 +1,11 @@
 export const isNativeIOS = globalThis.location?.protocol === 'capacitor:';
+export const isNativeAndroid = globalThis.window?.Capacitor?.getPlatform?.() === 'android';
+export const isNative = isNativeIOS || isNativeAndroid;
+
+export function nativeFilesystem() {
+  const plugins = window.Capacitor.Plugins;
+  return isNativeAndroid ? plugins.KaibaoFiles : plugins.Filesystem;
+}
 
 // Bound each bridge message independently of the size of the extracted file.
 const chunkSize = 768 * 1024;
@@ -13,7 +20,7 @@ function readBase64(blob) {
 }
 
 export async function writeBlob(file, blob, signal, append = false) {
-  const { Filesystem } = window.Capacitor.Plugins;
+  const Filesystem = nativeFilesystem();
   let uri;
   for (let offset = 0; offset < blob.size || offset === 0; offset += chunkSize) {
     if (signal?.aborted) throw signal.reason;
@@ -33,8 +40,9 @@ export function webShareFile(blob, name) {
   return navigator.canShare({ files: [file] }) ? file : null;
 }
 
-export async function shareOnIOS(entries) {
-  const { Filesystem, Share } = window.Capacitor.Plugins;
+export async function shareNative(entries) {
+  const Filesystem = nativeFilesystem();
+  const { Share } = window.Capacitor.Plugins;
   const folder = 'kaibao-' + crypto.getRandomValues(new Uint32Array(4)).join('-');
   const files = [];
   const used = new Set();
@@ -59,13 +67,16 @@ export async function shareOnIOS(entries) {
     }
     await Share.share({ files });
   } finally {
-    await Filesystem.rmdir({ directory: 'CACHE', path: folder, recursive: true }).catch(() => {});
+    // Android's chooser can return before the recipient has read its URI.
+    if (!isNativeAndroid || files.length !== entries.length) {
+      await Filesystem.rmdir({ directory: 'CACHE', path: folder, recursive: true }).catch(() => {});
+    }
   }
 }
 
 export function bindSaveLink(link, blob, name, status) {
   link.download = name;
-  if (!isNativeIOS) return;
+  if (!isNative) return;
   link.textContent = '保存或分享';
   const save = async event => {
     event.preventDefault();
@@ -73,7 +84,7 @@ export function bindSaveLink(link, blob, name, status) {
     link.setAttribute('aria-busy', 'true');
     link.textContent = '正在准备文件…';
     try {
-      await shareOnIOS([{ blob, name }]);
+      await shareNative([{ blob, name }]);
     } catch (error) {
       if (link.onclick === save && error.message !== 'Share canceled') {
         status.textContent = '无法保存文件，请检查可用空间后重试。';

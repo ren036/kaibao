@@ -1,0 +1,15 @@
+{
+  "name": "kaibao-android",
+  "private": true,
+  "scripts": {
+    "prepare:android": "node prepare.mjs"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.6.3",
+    "@capacitor/core": "8.6.3",
+    "@capacitor/share": "8.0.4"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.6.3"
+  }
+}

@@ -1,0 +1,16 @@
+// An optional private signing key allows upgrades across clean CI runners.
+// Without credentials the APK is installable but signed for testing only.
+android {
+    def keyPath = System.getenv("KAIBAO_KEYSTORE")
+    if (keyPath) {
+        signingConfigs {
+            kaibao {
+                storeFile file(keyPath)
+                storePassword System.getenv("KAIBAO_STORE_PASSWORD")
+                keyAlias System.getenv("KAIBAO_KEY_ALIAS")
+                keyPassword System.getenv("KAIBAO_KEY_PASSWORD")
+            }
+        }
+    }
+    buildTypes.release.signingConfig = keyPath ? signingConfigs.kaibao : signingConfigs.debug
+}

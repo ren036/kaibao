@@ -1,6 +1,6 @@
-import { writeBlob } from './save.js';
+import { isNativeAndroid, nativeFilesystem, writeBlob } from './save.js';
 
-const directory = 'LIBRARY';
+const directory = isNativeAndroid ? 'DATA' : 'LIBRARY';
 const readStep = 768 * 1024;
 const objects = 'Application Support/Kaibao/objects';
 const media = /\.(mp4|m4v|webm|mov|mp3|m4a|aac|wav|flac|ogg|opus)$/i;
@@ -12,10 +12,11 @@ function object(id) {
   return { directory, path: objects + '/' + id };
 }
 
-// A single iOS scene owns the catalog. File objects are immutable and always
+// A single native WebView owns the catalog. File objects are immutable and always
 // written before atomically replacing the index. Never use filenames as paths.
 export function createNativeStore(legacy) {
-  const { KaibaoFiles, Filesystem } = window.Capacitor.Plugins;
+  const { KaibaoFiles } = window.Capacitor.Plugins;
+  const Filesystem = nativeFilesystem();
   let ready;
   let records;
   const receipts = new Set();
@@ -74,6 +75,7 @@ export function createNativeStore(legacy) {
       });
     }
     const { size } = await Filesystem.stat(target);
+    if (isNativeAndroid && source.uri && item.size == null) item.size = size;
     if (size !== item.size) throw new Error('文件未完整写入，请检查设备空间后重试。');
   }
 
@@ -87,7 +89,7 @@ export function createNativeStore(legacy) {
   async function load() {
     const { data } = await KaibaoFiles.catalog();
     if (data == null) {
-      const items = await legacy.items();
+      const items = isNativeAndroid ? [] : await legacy.items();
       const staged = [];
       try {
         for (const item of items) {
@@ -101,7 +103,7 @@ export function createNativeStore(legacy) {
         await discard(staged);
         throw new Error('旧版文件迁移未完成，原数据已保留。请检查设备空间后重试。', { cause: error });
       }
-      await legacy.clear().catch(() => {});
+      if (!isNativeAndroid) await legacy.clear().catch(() => {});
     } else {
       const catalog = JSON.parse(data);
       records = new Map(catalog.items.map(item => [item.path, item]));

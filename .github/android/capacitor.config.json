@@ -1,0 +1,10 @@
+{
+  "appId": "com.ren036.kaibao",
+  "appName": "开包",
+  "webDir": "www",
+  "loggingBehavior": "none",
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  }
+}

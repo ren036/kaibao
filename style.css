@@ -189,6 +189,7 @@ svg { display: block; width: 22px; height: 22px; flex: none; fill: none; stroke:
 /* File library */
 .contents {
   max-width: 760px;
+  touch-action: pan-y pinch-zoom;
   margin-inline: auto;
   background: var(--paper);
   --gutter: clamp(14px, 4.25vw, 26px);
@@ -204,6 +205,16 @@ svg { display: block; width: 22px; height: 22px; flex: none; fill: none; stroke:
 }
 #folder-back { width: 44px; margin-left: -10px; }
 #folder-back svg { transform: rotate(180deg); width: 25px; height: 25px; }
+#swipe-back {
+  position: fixed; z-index: 2; pointer-events: none;
+  right: max(var(--right), (100vw - 760px) / 2);
+  display: grid; place-items: center; width: 40px; height: 40px;
+  border-radius: 50%; box-shadow: 0 2px 14px #23144829;
+  background: var(--soft); color: var(--accent);
+  transform: translate(calc(40px - var(--pull) * 56px), -50%);
+}
+#swipe-back svg { transform: rotate(180deg); }
+#swipe-back.ready { background: var(--accent); color: white; }
 #import-file { margin-right: -6px; }
 .file-detail { color: var(--muted); font-size: 13px; margin-top: 4px; line-height: 1.45; }
 .filter { display: flex; align-items: center; gap: 8px; position: relative; margin-block: 6px; }

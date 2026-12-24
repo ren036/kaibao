@@ -2,7 +2,7 @@ import {
   archiveReader, createFolder, exportFile, extensionStart, importFile, listItems, mediaUrl, readFile, removeItem,
   extractNative, receiveShared, renameItem, saveFolder, transferItems, removeItems
 } from './library-store.js';
-import { isNativeIOS, shareOnIOS, webShareFile } from './save.js';
+import { isNative, isNativeAndroid, shareNative, webShareFile } from './save.js';
 import { previewType } from './preview.js';
 import { checkMemory, isMemoryError, memoryError, memoryMessage, watchMemory } from './memory.js';
 import { archiveExtension, archiveInput, archivePlan, archiveSignature, archiveTypo, headerLength, maxInput, volumeKey } from './formats.js';
@@ -11,6 +11,69 @@ import { showDiagnosis } from './diagnostics.js';
 const get = id => document.getElementById(id);
 const pageSize = 100;
 const collator = new Intl.Collator('zh-CN', { numeric: true });
+
+// Lock the direction after the initial touch jitter. A vertical scroll or a
+// rightward drag must never turn into a back gesture later in the same touch.
+export function trackBackSwipe(x, y, width) {
+  const threshold = Math.min(96, Math.max(60, width * .18));
+  let dragging = false;
+  return (clientX, clientY) => {
+    const left = x - clientX, vertical = Math.abs(y - clientY);
+    if (!dragging && Math.hypot(left, vertical) < 12) return 0;
+    if (left < 0 || left < vertical * 1.6) return null;
+    dragging = true;
+    return Math.min(1, left / threshold);
+  };
+}
+
+// A release can synthesize a click on a row that replaced the original one.
+// A fresh press is always a deliberate tap.
+function suppressTouchClick() {
+  const suppress = click => {
+    if (!click.detail) return;
+    click.preventDefault();
+    click.stopPropagation();
+  };
+  document.addEventListener('click', suppress, { capture: true, once: true });
+  document.addEventListener('pointerdown', () => document.removeEventListener('click', suppress, true),
+    { capture: true, once: true });
+}
+
+function bindSwipeBack(screen, back, enabled) {
+  const hint = get('swipe-back');
+  let swipe;
+  function cancel() {
+    swipe = null;
+    hint.hidden = true;
+  }
+  screen.addEventListener('pointerdown', event => {
+    cancel();
+    if (event.pointerType !== 'touch' || !event.isPrimary || !enabled() ||
+        event.target.closest('input, .filter, .folder-header, #folder-footer, #batch-actions')) return;
+    swipe = { id: event.pointerId, progress: trackBackSwipe(event.clientX, event.clientY, screen.clientWidth) };
+    hint.style.top = event.clientY + 'px';
+  });
+  screen.addEventListener('pointermove', event => {
+    if (swipe?.id !== event.pointerId) return;
+    const progress = swipe.progress(event.clientX, event.clientY);
+    if (progress === null || !enabled()) return cancel();
+    hint.hidden = !progress;
+    hint.classList.toggle('ready', progress === 1);
+    hint.style.setProperty('--pull', progress);
+  });
+  screen.addEventListener('pointerup', event => {
+    if (swipe?.id !== event.pointerId) return;
+    const progress = swipe.progress(event.clientX, event.clientY);
+    const dragged = !hint.hidden;
+    cancel();
+    if (!enabled()) return;
+    if (progress === 1) back.click();
+    if (dragged || progress === 1) suppressTouchClick();
+  });
+  screen.addEventListener('pointercancel', cancel);
+  window.addEventListener('blur', cancel);
+  return cancel;
+}
 
 async function hasArchiveHeader(file, name) {
   const format = archiveSignature(new Uint8Array(await file.slice(0, headerLength).arrayBuffer()));
@@ -132,6 +195,8 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
   let watcher;
   let busy = false;
   let incoming;
+  const cancelSwipe = bindSwipeBack(screen, back, () =>
+    !screen.hidden && !busy && !selecting && !document.querySelector('dialog[open]'));
 
   function message(text = '', error = false) {
     status.textContent = text;
@@ -163,6 +228,7 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
 
   async function run(operation) {
     if (busy) return;
+    cancelSwipe();
     busy = true;
     screen.inert = true;
     message();
@@ -374,7 +440,7 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
   async function previewVideo(item, file) {
     // Keep only metadata for siblings. A native video is played from its URI.
     const playlist = items.filter(entry => !entry.directory && !recognized.has(entry.id)
-      && previewType(entry.name)?.[0] === 'video' && (entry.media || !isNativeIOS || entry.size <= maxInput))
+      && previewType(entry.name)?.[0] === 'video' && (entry.media || !isNative || entry.size <= maxInput))
       .sort(fileOrder).map(entry => ({
         id: entry.id, name: entry.name,
         async load() {
@@ -461,7 +527,7 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
       checkMemory();
       const plan = archivePlan(item, items);
       if (plan.source.depth > 8) throw new Error('已达到 8 层内层压缩包上限。可另存后重新导入。');
-      if (isNativeIOS || batch) {
+      if (isNative || batch) {
         cancel.disabled = false;
         cancel.onclick = stop;
         dialog.oncancel = event => { event.preventDefault(); stop(); };
@@ -469,7 +535,7 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
         progress(0, 0);
         dialog.showModal();
       }
-      if (isNativeIOS) {
+      if (isNative) {
         const prompt = data => new Promise(resolve => promptUser({ postMessage: answer => resolve(answer.value) }, data));
         result = await extractNative(plan, items, signal, prompt, progress, saving, name => {
           engine = name;
@@ -528,9 +594,9 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
   async function shareFiles(entries) {
     message('正在准备分享 ' + entries.length + ' 个文件…');
     try {
-      if (isNativeIOS) {
+      if (isNative) {
         // Share the stored originals by reference, including encrypted archives.
-        await shareOnIOS(entries.map(item => ({ name: item.name, blob: exportFile(item) })));
+        await shareNative(entries.map(item => ({ name: item.name, blob: exportFile(item) })));
       } else {
         const [item] = entries;
         const blob = await exportFile(item);
@@ -558,7 +624,7 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
       };
     };
     get('item-save').hidden = item.directory;
-    get('item-share').hidden = item.directory || (!isNativeIOS && !(navigator.share && navigator.canShare));
+    get('item-share').hidden = item.directory || (!isNative && !(navigator.share && navigator.canShare));
     get('item-diagnose').hidden = !archive && !attempts.has(item.id);
     action('item-diagnose', () => inspect(item));
     action('item-rename', () => editName(current, item, reveal));
@@ -595,13 +661,14 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
     get('select-all').textContent = count && count === matches.length ? '取消全选' : '全选';
     get('select-all').disabled = !matches.length;
     for (const id of ['batch-copy', 'batch-move', 'batch-remove']) get(id).disabled = !count;
-    get('batch-save').hidden = !isNativeIOS;
+    get('batch-save').hidden = !isNative;
     get('batch-save').disabled = !count || matches.some(item => selected.has(item.id) && item.directory);
     get('batch-extract').disabled = !count || ![...selected].some(id => extractable.has(id));
   }
 
   function startSelection(first) {
     if (busy || selecting) return;
+    cancelSwipe();
     message();
     setSelection(true, first);
     render();
@@ -622,18 +689,7 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
       const { clientX, clientY } = event;
       timer = setTimeout(() => {
         if (!button.isConnected || document.querySelector('dialog[open]')) return;
-        // A touch release can synthesize a click on the checkbox that just
-        // replaced this button. A fresh press is always a deliberate tap.
-        if (event.pointerType === 'touch') {
-          const suppress = click => {
-            if (!click.detail) return;
-            click.preventDefault();
-            click.stopPropagation();
-          };
-          document.addEventListener('click', suppress, { capture: true, once: true });
-          document.addEventListener('pointerdown', () => document.removeEventListener('click', suppress, true),
-            { capture: true, once: true });
-        }
+        if (event.pointerType === 'touch') suppressTouchClick();
         startSelection(item);
       }, 480);
       button.onpointermove = move => {
@@ -812,6 +868,7 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
 
   back.onclick = () => {
     if (busy) return;
+    cancelSwipe();
     if (selecting) {
       cancelSelection();
       watchBack();
@@ -828,7 +885,12 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
     visible += pageSize;
     render();
   };
-  get('import-file').onclick = () => get('file').click();
+  function pick() {
+    if (busy) return;
+    if (!isNativeAndroid) return get('file').click();
+    return library.open(null);
+  }
+  get('import-file').onclick = pick;
   get('new-folder').onclick = () => editName(current, null, reveal);
   search.oninput = () => {
     message();
@@ -864,7 +926,8 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
   }
   document.addEventListener('close', () => queueMicrotask(drain), true);
 
-  return {
+  const library = {
+    pick,
     receive({ batches = [], count = 0, failed = '' }) {
       if (!batches.length && !count && !failed) return;
       // The native inbox is a snapshot of all unacknowledged batches.
@@ -873,6 +936,10 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
     },
     open(files = []) {
       return run(async () => {
+        if (files === null) {
+          ({ files } = await window.Capacitor.Plugins.KaibaoFiles.pickFiles());
+          if (!files.length) return;
+        }
         if (screen.hidden) {
           root();
           show({}, await listItems(null));
@@ -881,7 +948,9 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
         message('正在导入…');
         const [file] = files;
         const item = await importFile(current, files);
-        if (files.length === 1 && !archiveExtension.test(item.name) && await hasArchiveHeader(file, item.name)) {
+        const picked = isNativeAndroid && file.uri;
+        if (files.length === 1 && !archiveExtension.test(item.name) &&
+            await hasArchiveHeader(picked ? await readFile(item, undefined, headerLength) : file, item.name)) {
           recognized.add(item.id);
         }
         show({ current, reveal: item.id }, await listItems(current));
@@ -890,9 +959,11 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
         const suggestion = archiveTypo(item.name);
         if (suggestion) return message('文件后缀可能是 ' + suggestion + '，点文件可按内容尝试解压。');
         message(archiveExtension.test(item.name) ? '点包名或「解压」生成同层文件夹，再点文件夹进入。' : '已保存到当前文件夹');
+        if (picked && previewType(item.name)) return openItem(item);
         if (previewType(item.name)?.[0] === 'video') return previewVideo(item, file);
         if (previewType(item.name)) return preview({ blob: file, name: item.name });
       });
     }
   };
+  return library;
 }

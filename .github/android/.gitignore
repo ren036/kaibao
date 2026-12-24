@@ -1,0 +1,7 @@
+/node_modules/
+/android/
+/www/
+/build/
+/build*.log
+*.jks
+*.keystore

@@ -1,0 +1,87 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: .github/android
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Prepare Android SDK, NDK and Rust targets
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+      - name: Test the shared decoder and file library
+        run: |
+          cargo test --release --locked --manifest-path ../ios/stream/Cargo.toml --test stream -- --include-ignored
+          (cd ../.. && node --test tests/*.test.mjs)
+      - name: Exercise the JNI bridge with a 200 MiB archive and a 48 MiB Java heap
+        run: |
+          cargo build --release --locked --manifest-path ../ios/stream/Cargo.toml
+          mkdir -p build/host
+          cc -O2 -fPIC -shared -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" native/stream.c \
+            ../ios/stream/target/release/libkaibao_stream.a -ldl -lpthread -lm -o build/host/libkaibao.so
+          javac -encoding UTF-8 -d build/host native/Stream.java test/StreamTest.java
+          java -Djava.library.path=build/host -Xmx48m -cp build/host com.ren036.kaibao.StreamTest
+      - name: Generate offline app and build native libraries
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node prepare.mjs
+          node build-native.mjs
+      - name: Assemble installable APK
+        env:
+          SIGNING_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KAIBAO_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KAIBAO_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KAIBAO_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [[ -n "$SIGNING_KEY" ]]; then
+            export KAIBAO_KEYSTORE="$RUNNER_TEMP/kaibao.jks"
+            umask 077
+            printf '%s' "$SIGNING_KEY" | base64 --decode > "$KAIBAO_KEYSTORE"
+            unset SIGNING_KEY
+            echo 'APK_NAME=Kaibao-release.apk' >> "$GITHUB_ENV"
+          else
+            echo "::warning::Test signature only. Configure the Android signing secrets for repeatable upgrades."
+            echo 'APK_NAME=Kaibao-test.apk' >> "$GITHUB_ENV"
+          fi
+          cd android
+          bash gradlew --no-daemon :app:assembleRelease
+      - name: Verify signature, alignment, native libraries and bundled UI
+        run: |
+          apk="$RUNNER_TEMP/$APK_NAME"
+          cp android/app/build/outputs/apk/release/app-release.apk "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$apk"
+          python3 verify.py "$apk"
+          sha256sum "$apk"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/${{ env.APK_NAME }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 14

@@ -1,9 +1,9 @@
 import { archiveBase, archiveExtension, archiveSignature, archiveTypo, extensionNotice, headerLength, maxInput, volumeKey } from './formats.js';
 import { checkMemory, memoryError } from './memory.js';
-import { isNativeIOS } from './save.js';
+import { isNative } from './save.js';
 import { createNativeStore } from './native-store.js';
 
-const native = isNativeIOS && createNativeStore({
+const native = isNative && createNativeStore({
   items: () => read('items', store => store.getAll()),
   file: readLegacyFile,
   clear: () => writeBrowser(null, (items, blobs) => {

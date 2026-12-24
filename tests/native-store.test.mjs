@@ -256,7 +256,7 @@ test('batch transfer preserves archive links, rolls back failed copies and check
 
 test('iOS shares the original archive by file URL and cleans only the temporary copy, even on cancel', async () => {
   const { fs, data } = device();
-  const { shareOnIOS } = await import('../save.js');
+  const { shareNative } = await import('../save.js');
   const item = { name: '测试 资料.dzip', id: '1-2-3-4', size: 8 };
   const blob = createNativeStore().reference(item);
   const original = Buffer.from([85, 65, 3, 4, 255, 0, 8, 0]);
@@ -283,7 +283,7 @@ test('iOS shares the original archive by file URL and cleans only the temporary 
     assert.deepEqual(data.get(temp), original);
     if (cancel) throw new Error('Share canceled');
   } };
-  const share = () => shareOnIOS([{ name: item.name, blob }]);
+  const share = () => shareNative([{ name: item.name, blob }]);
   await share();
   assert.deepEqual([...data.keys()], [blob.nativeFile.path]);
   cancel = true;
@@ -294,7 +294,7 @@ test('iOS shares the original archive by file URL and cleans only the temporary 
 
 test('iOS batch save uses one share sheet and clears its temporary copies on failure', async () => {
   const { fs } = device();
-  const { shareOnIOS } = await import('../save.js');
+  const { shareNative } = await import('../save.js');
   const shared = [];
   let cleanup = 0;
   window.Capacitor.Plugins.Share = { async share({ files }) { shared.push(files); } };
@@ -302,13 +302,13 @@ test('iOS batch save uses one share sheet and clears its temporary copies on fai
   fs.rmdir = async () => { cleanup++; };
   fs.copy = async ({ to }) => ({ uri: 'file:///' + to });
   const entries = ['a.zip', 'b.rar'].map(name => ({ name, blob: { nativeFile: { directory: 'LIBRARY', path: name } } }));
-  await shareOnIOS(entries);
+  await shareNative(entries);
   assert.deepEqual(shared.map(files => files.map(uri => uri.split('/').at(-1))), [['a.zip', 'b.rar']]);
   fs.copy = async ({ from }) => {
     if (from === 'b.rar') throw new Error('disk full');
     return { uri: from };
   };
-  await assert.rejects(shareOnIOS(entries), /disk full/);
+  await assert.rejects(shareNative(entries), /disk full/);
   assert.equal(shared.length, 1);
   assert.equal(cleanup, 2);
 });
