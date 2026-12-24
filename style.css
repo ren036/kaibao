@@ -481,6 +481,13 @@ dialog section + section { border-top: 1px solid var(--line); }
 #update-title:focus { outline: none; }
 #update-release { display: block; color: var(--accent); font-size: 14px; margin-top: 4px; }
 #update-description { margin-top: 16px; }
+.update-source { margin-top: 12px; }
+.update-source label { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 14px; font-weight: 600; }
+.update-source select {
+  flex: 1; min-width: 0; max-width: 225px; min-height: 44px; padding-inline: 10px;
+  color: var(--accent); background: var(--soft); font: inherit; border: 0; border-radius: 12px;
+}
+.update-source small { display: block; margin-top: 7px; font-size: 13px; color: var(--muted); line-height: 1.5; }
 #update-transfer, #extract-transfer { margin-top: 14px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 #update-percent, #extract-percent { color: var(--accent); }
 #extract-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

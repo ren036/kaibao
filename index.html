@@ -240,6 +240,10 @@
       </div>
     </div>
     <p id="update-description" role="status"></p>
+    <div class="update-source" id="update-source" hidden>
+      <label>下载源<select aria-label="更新下载源"></select></label>
+      <small></small>
+    </div>
     <div id="update-transfer" hidden>
       <progress id="update-progress" max="100" aria-label="更新下载进度"></progress>
       <div class="update-row"><span id="update-amount"></span><strong id="update-percent"></strong></div>
@@ -259,6 +263,10 @@
       <div class="update-row">
         <h3 id="update-version">应用更新</h3>
         <button type="button" class="button subtle" id="update-action">检查更新</button>
+      </div>
+      <div class="update-source" id="settings-source" hidden>
+        <label>下载源<select aria-label="默认更新下载源"></select></label>
+        <small></small>
       </div>
       <p id="update-status" role="status" hidden></p>
     </section>

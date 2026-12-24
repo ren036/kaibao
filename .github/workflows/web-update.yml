@@ -46,6 +46,17 @@ jobs:
           zip -qr "$RUNNER_TEMP/Kaibao-web.zip" .
           unzip -tq "$RUNNER_TEMP/Kaibao-web.zip"
           sha256sum "$RUNNER_TEMP/Kaibao-web.zip"
+          # A second first-party metadata URL for clients unable to use the API.
+          cd "$RUNNER_TEMP"
+          node --input-type=module - "$tag" <<'JS'
+          import { readFileSync, writeFileSync } from 'node:fs';
+          import { createHash } from 'node:crypto';
+          const name = 'Kaibao-web.zip';
+          const data = readFileSync(name);
+          const digest = 'sha256:' + createHash('sha256').update(data).digest('hex');
+          const asset = { name, size: data.length, digest, state: 'uploaded' };
+          writeFileSync('Kaibao-web.json', JSON.stringify({ tag_name: process.argv[2], assets: [asset] }));
+          JS
       - name: Publish verified package
         env:
           GH_TOKEN: ${{ github.token }}
@@ -59,7 +70,7 @@ jobs:
             echo "This revision has already been published."
             exit 0
           fi
-          gh release create "$WEB_TAG" "$RUNNER_TEMP/Kaibao-web.zip" \
+          gh release create "$WEB_TAG" "$RUNNER_TEMP/Kaibao-web.zip" "$RUNNER_TEMP/Kaibao-web.json" \
             --target "$GITHUB_SHA" --latest \
             --title "开包 · 网页资源 ${WEB_TAG%-*}" \
             --notes "供支持热更新的开包 iOS 应用自动下载。IPA 安装包请前往 Actions → Build iOS IPA 获取。"

@@ -40,4 +40,5 @@ const runtime = fingerprint.digest('hex').slice(0, 16);
 const tag = `web-r${revision}-${runtime}`;
 writeFileSync(join(web, 'version.js'), `export const version = ${JSON.stringify({ revision, runtime })};\n`);
 cpSync(join(import.meta.dirname, 'updates.js'), join(web, 'updates.js'));
+cpSync(join(import.meta.dirname, 'update-sources.js'), join(web, 'update-sources.js'));
 console.log(tag);
