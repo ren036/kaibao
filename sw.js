@@ -5,7 +5,7 @@ const prefix = 'kaibao:' + self.registration.scope + ':';
 const cacheName = prefix + self.KAIBAO_REVISION;
 const files = [
   './', './style.css', './app.js', './library.js', './library-store.js', './worker.js', './dzip.js', './zip-compat.js', './diagnostics.js',
-  './preview.js', './pdf-preview.js', './save.js', './native-store.js', './web-version.js', './web-updates.js', './update-dialog.js',
+  './preview.js', './video-player.js', './player-media.js', './pdf-preview.js', './save.js', './native-store.js', './web-version.js', './web-updates.js', './update-dialog.js',
   './formats.js', './memory.js', './decoders.js', './vendor/7zip/7zz.es6.js', './vendor/7zip/7zz.wasm', './vendor/codecs.wasm',
   './manifest.webmanifest', './assets/icon-192.png', './assets/icon-512.png', './assets/archive.png',
   './assets/example.zip', './vendor/libarchive.js', './vendor/libarchive.wasm', './vendor/zip.js',

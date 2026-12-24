@@ -311,6 +311,12 @@
       <p>打开加密包时输入密码。开包不保存密码，解压后的文件会以明文保存在「我的文件」中。</p>
     </section>
     <section>
+      <h3>视频怎么操作？</h3>
+      <p>轻点显示或隐藏控件。左右滑动或拖动进度条预览画面，松手跳转。双击左侧或右侧快退、快进 10 秒，双击中间播放或暂停。播放时长按临时切到 2 倍速。</p>
+      <p>左半边上下滑调画面亮度，右半边调音量。双指捏合缩放，放大后单指拖动画面，点「还原」恢复。底部可切换铺满、适应和横竖屏。</p>
+      <p>播放器会记住上次进度。点右上角列表切换同目录视频或关闭自动连播。点左上方的锁防止误触，轻点画面可再次显示解锁键。</p>
+    </section>
+    <section>
       <h3>如何诊断压缩包？</h3>
       <p>点压缩包右侧的「···」选择「压缩包诊断」。密码验证失败后也可以直接查看。诊断只读取本机文件的部分信息，不会解压或上传文件。可复制结果，也可截图。</p>
     </section>
@@ -344,6 +350,79 @@
       <button class="button subtle" id="share-file" type="button" hidden>分享</button>
     </div>
     <p class="share-result" id="share-result" role="status"></p>
+  </dialog>
+  <dialog id="video-dialog" aria-labelledby="video-name">
+    <div class="player-shell">
+      <div class="player" tabindex="-1" autofocus>
+        <div class="player-surface">
+          <video playsinline preload="metadata" aria-label="视频画面"></video>
+        </div>
+        <header class="player-top player-controls">
+          <button type="button" data-action="back" aria-label="关闭视频"><svg aria-hidden="true"><use href="#chevron"/></svg></button>
+          <bdi id="video-name"></bdi>
+          <button type="button" data-action="list" aria-label="播放列表" aria-controls="video-list" aria-expanded="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h9M3 19h9M16 11l6 4.5-6 4.5Z"/></svg>
+          </button>
+          <a id="video-save" download>保存文件</a>
+        </header>
+        <button type="button" data-action="lock" aria-label="锁定屏幕" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0M12 14v3"/><path d="M16 7v3"/></svg>
+        </button>
+        <div class="player-transport player-controls">
+          <button type="button" data-action="previous" aria-label="上一个视频">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14M19 5 9 12l10 7Z"/></svg>
+          </button>
+          <button type="button" data-action="rewind" aria-label="快退 10 秒">
+            <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M6 11a12 12 0 1 1-1 9M6 4v7h7"/></svg><span>10</span>
+          </button>
+          <button type="button" data-action="play" aria-label="播放">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4 20 12 7 20Z"/><path d="M7 5h3v14H7zM14 5h3v14h-3z"/></svg>
+          </button>
+          <button type="button" data-action="forward" aria-label="快进 10 秒">
+            <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M26 11a12 12 0 1 0 1 9m-1-16v7h-7"/></svg><span>10</span>
+          </button>
+          <button type="button" data-action="next" aria-label="下一个视频">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5v14M5 5l10 7-10 7Z"/></svg>
+          </button>
+        </div>
+        <div class="player-feedback" role="status" hidden><canvas hidden aria-hidden="true"></canvas><span></span></div>
+        <footer class="player-bottom player-controls">
+          <div id="video-status" role="status"></div>
+          <div class="player-timeline">
+            <span data-time="current">00:00</span>
+            <div class="player-track"><input type="range" aria-label="视频进度" min="0" max="1" value="0" step="any" disabled></div>
+            <span data-time="duration">00:00</span>
+          </div>
+          <div class="player-tools">
+            <button type="button" data-action="mute" aria-label="静音">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4 5 9H2v6h3l6 5Z"/><path d="M15 9a5 5 0 0 1 0 6m3-9a9 9 0 0 1 0 12"/><path d="m16 9 6 6m0-6-6 6"/></svg>
+            </button>
+            <button type="button" data-action="speed" aria-label="播放倍速" aria-expanded="false" aria-controls="video-speeds">倍速</button>
+            <div id="video-speeds" role="group" aria-label="选择倍速" hidden></div>
+            <button type="button" data-action="fit" aria-label="铺满画面" aria-pressed="false">铺满</button>
+            <button type="button" data-action="zoom" aria-label="放大画面">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6m-3-3v6"/></svg><span>放大</span>
+            </button>
+            <button type="button" data-action="rotate" aria-label="切换横屏">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="8" width="17" height="12" rx="2"/><path d="M2 12V9a5 5 0 0 1 5-5h7m-3-3 3 3-3 3"/></svg><span>横屏</span>
+            </button>
+            <button type="button" data-action="fullscreen" aria-label="进入全屏" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/><path d="M9 3v6H3m12-6v6h6M3 15h6v6m6 0v-6h6"/></svg>
+            </button>
+          </div>
+        </footer>
+        <div id="video-list" hidden>
+          <div class="player-sheet" role="region" aria-label="同目录播放列表">
+            <div class="player-heading">
+              <strong>播放列表</strong><span></span>
+              <button type="button" data-action="autoplay" role="switch" aria-checked="true">自动连播</button>
+              <button type="button" data-action="dismiss" aria-label="收起播放列表"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+            </div>
+            <div class="player-entries"></div>
+          </div>
+        </div>
+      </div>
+    </div>
   </dialog>
   <dialog class="file-preview" id="preview-dialog" aria-labelledby="preview-title">
     <div class="dialog-head">

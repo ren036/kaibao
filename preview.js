@@ -54,9 +54,14 @@ export function createFilePreview(dialog) {
     save.onclick = null;
   });
 
-  return async ({ blob, name, url }) => {
+  return async ({ blob, name, url, id, playlist }) => {
     const [kind, mime] = previewType(name) ?? [];
     if (!kind) return;
+    if (kind === 'video') {
+      // Keep the native controls as a fallback for incomplete offline installs.
+      const player = await import('./video-player.js').catch(() => null);
+      if (player) return player.openVideo({ blob, name, url, mime, id, playlist });
+    }
     current?.abort();
     current = new AbortController();
     const { signal } = current;

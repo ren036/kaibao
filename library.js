@@ -369,6 +369,26 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
     target?.scrollIntoView({ block: 'nearest' });
   }
 
+  const fileOrder = (a, b) => b.created - a.created || collator.compare(a.name, b.name);
+
+  async function previewVideo(item, file) {
+    // Keep only metadata for siblings. A native video is played from its URI.
+    const playlist = items.filter(entry => !entry.directory && !recognized.has(entry.id)
+      && previewType(entry.name)?.[0] === 'video' && (entry.media || !isNativeIOS || entry.size <= maxInput))
+      .sort(fileOrder).map(entry => ({
+        id: entry.id, name: entry.name,
+        async load() {
+          const mime = previewType(entry.name)[1];
+          if (entry.media) return { mime, blob: await exportFile(entry), url: await mediaUrl(entry) };
+          return { mime, blob: await readFile(entry) };
+        }
+      }));
+    const active = playlist.find(entry => entry.id === item.id);
+    if (!active) return preview({ blob: file, name: item.name });
+    const source = file && !item.media ? { blob: file } : await active.load();
+    return preview({ ...source, name: item.name, id: item.id, playlist });
+  }
+
   async function openItem(item, archive, folder) {
     if (item.directory) return enter(item);
     if (folder) return locateFolder(folder);
@@ -376,7 +396,10 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
     const header = await readFile(item, undefined, headerLength);
     if (await hasArchiveHeader(header, item.name)) return extractToFolder(item);
     const [kind] = previewType(item.name) ?? [];
-    if (item.media && (kind === 'audio' || kind === 'video')) {
+    if (kind === 'video' && (item.media || header.size === item.size || item.size <= maxInput)) {
+      return previewVideo(item, !item.media && header.size === item.size ? header : undefined);
+    }
+    if (item.media && kind === 'audio') {
       return preview({ blob: await exportFile(item), name: item.name, url: await mediaUrl(item) });
     }
     if (kind && (header.size === item.size || item.size <= maxInput)) {
@@ -758,7 +781,7 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
     const ids = new Set(items.map(item => item.id));
     // Keep an extracted folder next to its archive, even after reopening the app.
     const ordered = items.filter(item => !ids.has(item.source))
-      .sort((a, b) => b.created - a.created || collator.compare(a.name, b.name))
+      .sort(fileOrder)
       .flatMap(item => folders.has(item.id) ? [item, folders.get(item.id)] : [item]);
     matches = ordered.filter(item => item.name.normalize('NFC').toLowerCase().includes(query));
     get('select-files').disabled = !matches.length;
@@ -867,7 +890,8 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
         const suggestion = archiveTypo(item.name);
         if (suggestion) return message('文件后缀可能是 ' + suggestion + '，点文件可按内容尝试解压。');
         message(archiveExtension.test(item.name) ? '点包名或「解压」生成同层文件夹，再点文件夹进入。' : '已保存到当前文件夹');
-        if (previewType(item.name)) preview({ blob: file, name: item.name });
+        if (previewType(item.name)?.[0] === 'video') return previewVideo(item, file);
+        if (previewType(item.name)) return preview({ blob: file, name: item.name });
       });
     }
   };
