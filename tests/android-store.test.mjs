@@ -67,6 +67,31 @@ test('Android uses picked file IDs, 64-bit offsets and native output without who
   assert.equal(JSON.parse(plugin.index).items.length, 3);
 });
 
+test('Android Open With retains only a successfully handed off cache copy for asynchronous readers', async () => {
+  const { plugin } = device();
+  const { openWith } = await import('../save.js');
+  const entry = { name: '相册.dzip', blob: { nativeFile: { directory: 'DATA', path: 'Application Support/Kaibao/objects/1-2-3-4' } } };
+  let pending, cleanup = 0;
+  plugin.mkdir = async () => {};
+  plugin.rmdir = async () => { cleanup++; };
+  plugin.copy = async ({ from, to, toDirectory }) => {
+    assert.equal(from, entry.blob.nativeFile.path);
+    assert.equal(toDirectory, 'CACHE');
+    assert.ok(to.endsWith('/相册.dzip'));
+    pending = to;
+    return { uri: 'file:///' + to };
+  };
+  plugin.openWith = async args => {
+    assert.deepEqual(args, { path: pending });
+    return { available: true };
+  };
+  await openWith(entry);
+  assert.equal(cleanup, 0);
+  plugin.openWith = async () => { throw new Error('no access'); };
+  await assert.rejects(openWith(entry), /no access/);
+  assert.equal(cleanup, 1);
+});
+
 test('Android cancel stops the matching job and discards late output while retaining the archive', async () => {
   const { data, plugin } = device();
   const store = await import('../library-store.js?android-cancel');

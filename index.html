@@ -120,6 +120,7 @@
       <button class="button subtle more" id="folder-more" type="button" hidden>显示更多</button>
       <footer id="folder-footer">
         <p id="folder-status" role="status" aria-live="polite"></p>
+        <button class="button subtle" id="folder-open-with" type="button" hidden>用其他应用打开</button>
         <button class="button subtle" id="folder-diagnose" type="button" hidden>诊断</button>
         <button class="button subtle" id="folder-rename" type="button" hidden>重命名</button>
       </footer>
@@ -162,6 +163,7 @@
         <label><input type="checkbox" id="show-password">显示密码</label>
         <button type="button" class="button text-button" id="password-diagnose" hidden>压缩包诊断</button>
       </div>
+      <button type="button" class="button subtle" id="password-open-with" hidden>用其他应用打开</button>
       <div class="dialog-actions">
         <button type="button" class="button subtle" id="password-cancel">取消</button>
         <button type="submit" class="button primary" value="open">确定</button>
@@ -184,6 +186,7 @@
         <svg aria-hidden="true"><use href="#share-icon"/></svg>分享
       </button>
     </div>
+    <button type="button" class="button subtle" id="item-open-with" hidden>用其他应用打开</button>
     <button type="button" class="button subtle" id="item-diagnose">压缩包诊断</button>
     <button type="button" class="button subtle" id="item-save">保存到设备</button>
     <button type="button" class="button" id="item-remove">从开包移除</button>
@@ -329,7 +332,8 @@
     </section>
     <section>
       <h3>如何分享或保存文件？</h3>
-      <p>点文件右侧的「···」→「分享」，在系统面板中选择接收应用。分享压缩包会发送原包，无需先解压。安卓和 iOS 安装版还可以多选文件后点「分享」，一次发送或保存多个文件。</p>
+      <p>点文件右侧的「···」→「用其他应用打开」，可在系统菜单中选择支持这个文件的应用。解压失败或输入密码时也可直接转交原包副本，密码不会一起发送。</p>
+      <p>点「分享」可将原文件发送给其他应用。安卓和 iOS 安装版还可以多选文件后点「分享」，一次发送或保存多个文件。</p>
       <p>点文件右侧的「···」选择「保存到设备」。要保存压缩包里的单个文件，请先解压，再进入生成的文件夹选择该文件。</p>
     </section>
     <section>

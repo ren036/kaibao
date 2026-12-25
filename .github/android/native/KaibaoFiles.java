@@ -3,6 +3,7 @@ package com.ren036.kaibao;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.content.ClipData;
+import android.content.ActivityNotFoundException;
 import android.content.ContentResolver;
 import android.content.Intent;
 import android.database.Cursor;
@@ -11,6 +12,7 @@ import android.provider.OpenableColumns;
 import android.util.AtomicFile;
 import android.util.Base64;
 import androidx.activity.result.ActivityResult;
+import androidx.core.content.FileProvider;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -175,6 +177,27 @@ public final class KaibaoFiles extends Plugin {
     }
 
     @PluginMethod public void getUri(PluginCall call) { stat(call); }
+
+    @PluginMethod public void openWith(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            try {
+                File staged = target("CACHE", call.getString("path"));
+                if (!staged.isFile()) throw new IOException();
+                Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", staged);
+                String type = getContext().getContentResolver().getType(uri);
+                Intent view = new Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, type == null ? "application/octet-stream" : type)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                view.setClipData(ClipData.newRawUri(staged.getName(), uri));
+                getActivity().startActivity(Intent.createChooser(view, "用其他应用打开"));
+                call.resolve(new JSObject().put("available", true));
+            } catch (ActivityNotFoundException e) {
+                call.resolve(new JSObject().put("available", false));
+            } catch (IOException | IllegalArgumentException | SecurityException e) {
+                call.reject("无法打开这个文件，请尝试分享或保存到设备。");
+            }
+        });
+    }
 
     @PluginMethod public void deleteFile(PluginCall call) {
         perform(call, () -> {

@@ -2,7 +2,7 @@ import {
   archiveReader, createFolder, exportFile, extensionStart, importFile, listItems, mediaUrl, readFile, removeItem,
   extractNative, receiveShared, renameItem, saveFolder, transferItems, removeItems
 } from './library-store.js';
-import { isNative, isNativeAndroid, shareNative, webShareFile } from './save.js';
+import { canOpenWith, isNative, isNativeAndroid, openWith, shareNative, webShareFile } from './save.js';
 import { previewType } from './preview.js';
 import { checkMemory, isMemoryError, memoryError, memoryMessage, watchMemory } from './memory.js';
 import { archiveExtension, archiveInput, archivePlan, archiveSignature, archiveTypo, headerLength, maxInput, volumeKey } from './formats.js';
@@ -179,6 +179,8 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
   const status = get('folder-status');
   const rename = get('folder-rename');
   const diagnose = get('folder-diagnose');
+  const folderOpenWith = get('folder-open-with');
+  const passwordOpenWith = get('password-open-with');
   const passwordDiagnosis = get('password-diagnose');
   const attempts = new Map();
   const inspect = item => showDiagnosis(item, items, attempts.get(item.id), formatBytes, archiveReader);
@@ -205,12 +207,16 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
     rename.onclick = null;
     diagnose.hidden = true;
     diagnose.onclick = null;
+    folderOpenWith.hidden = true;
+    folderOpenWith.onclick = null;
   }
 
   function archiveError(item, text) {
     message(text, true);
     diagnose.hidden = false;
     diagnose.onclick = () => inspect(item);
+    folderOpenWith.hidden = !canOpenWith();
+    folderOpenWith.onclick = () => run(() => openElsewhere(item, text));
     if (text !== memoryMessage && archiveTypo(item.name)) {
       rename.hidden = false;
       rename.onclick = () => editName(current, item, reveal, true);
@@ -484,10 +490,18 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
       attempts.set(item.id, { stage, engine, failed });
       if (attempts.size > 64) attempts.delete(attempts.keys().next().value);
     };
+    let external = false;
     const promptUser = (target, data) => {
       if (data.retry) remember(data.ambiguous ? '密码或文件头校验失败' : '密码验证未通过');
       passwordDiagnosis.hidden = !data.retry;
       passwordDiagnosis.onclick = () => inspect(item);
+      passwordOpenWith.hidden = Boolean(batch) || !canOpenWith();
+      passwordOpenWith.onclick = () => {
+        // Close without submitting the input. Finish cancelling the decoder
+        // before handing the stored file to the system picker.
+        external = true;
+        get('password-dialog').close();
+      };
       askPassword(target, data);
     };
     const unwatch = watchMemory(() => {
@@ -541,7 +555,7 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
           engine = name;
           stage = '解码或校验失败';
         });
-        if (result === null) return batch ? null : message('已取消解压');
+        if (result === null) return external ? openElsewhere(item) : batch ? null : message('已取消解压');
         output = result?.output;
       }
       if (!output) {
@@ -561,7 +575,7 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
           detail.textContent = done + ' / ' + total + ' 项';
           percent.textContent = Math.floor(bar.value) + '%';
         }, signal);
-        if (!result) return batch ? null : message('已取消解压');
+        if (!result) return external ? openElsewhere(item) : batch ? null : message('已取消解压');
         checkMemory();
         if (batch) saving();
         stage = '保存文件失败';
@@ -577,6 +591,8 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
     } finally {
       unwatch();
       passwordDiagnosis.onclick = null;
+      passwordOpenWith.onclick = null;
+      passwordOpenWith.hidden = true;
       if (dialog.open) dialog.close();
       cancel.onclick = dialog.oncancel = null;
     }
@@ -589,6 +605,22 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
     items = await listItems(current);
     if (batch) return { output, notices };
     locateFolder(output, notices);
+  }
+
+  async function openElsewhere(item, previousError) {
+    message('正在准备「' + item.name + '」…');
+    try {
+      await openWith({ blob: await exportFile(item), name: item.name });
+    } catch (error) {
+      if (error.name !== 'AbortError' && error.message !== 'Share canceled') {
+        const text = errorText(error, '无法转交文件，请尝试「分享」或「保存到设备」。');
+        if (previousError) archiveError(item, text);
+        else message(text, true);
+        return;
+      }
+    }
+    if (previousError) archiveError(item, previousError);
+    else message();
   }
 
   async function shareFiles(entries) {
@@ -624,6 +656,7 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
       };
     };
     get('item-save').hidden = item.directory;
+    get('item-open-with').hidden = item.directory || !canOpenWith();
     get('item-share').hidden = item.directory || (!isNative && !(navigator.share && navigator.canShare));
     get('item-diagnose').hidden = !archive && !attempts.has(item.id);
     action('item-diagnose', () => inspect(item));
@@ -631,6 +664,7 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
     action('item-copy', () => chooseDestination([item], true));
     action('item-move', () => chooseDestination([item], false));
     action('item-share', () => shareFiles([item]));
+    action('item-open-with', () => openElsewhere(item));
     action('item-save', async () => save({ blob: await exportFile(item), name: item.name }));
     action('item-remove', async () => {
       const warning = item.directory ? '文件夹里的所有内容也会移除。' : '设备上的原文件不受影响。';

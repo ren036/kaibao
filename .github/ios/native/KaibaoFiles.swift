@@ -55,7 +55,7 @@ extension SceneDelegate {
 public final class KaibaoFiles: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "KaibaoFiles"
     public let jsName = "KaibaoFiles"
-    public let pluginMethods: [CAPPluginMethod] = ["catalog", "commit", "pending", "finish", "extract", "stopExtraction"].map {
+    public let pluginMethods: [CAPPluginMethod] = ["catalog", "commit", "pending", "finish", "extract", "stopExtraction", "openWith"].map {
         CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise)
     }
     private let queue = DispatchQueue(label: "com.ren036.kaibao.files")
@@ -63,6 +63,32 @@ public final class KaibaoFiles: CAPPlugin, CAPBridgedPlugin {
     private let index = Inbox.library.appendingPathComponent("catalog.json")
     private let extractionLock = NSLock()
     private var extraction: Extraction?
+    private var openMenu: DocumentMenu?
+
+    @objc func openWith(_ call: CAPPluginCall) {
+        // Only expose one file staged in the dedicated outbound cache folder.
+        guard let path = call.getString("path"),
+              path.range(of: #"^kaibao-[0-9]+(-[0-9]+){3}/[^/]+$"#, options: .regularExpression) != nil,
+              let cache = files.urls(for: .cachesDirectory, in: .userDomainMask).first else {
+            return call.reject("无效文件。")
+        }
+        let url = cache.resolvingSymlinksInPath().appendingPathComponent(path)
+        guard url.resolvingSymlinksInPath().path == url.path,
+              (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
+            return call.reject("找不到要打开的文件。")
+        }
+        DispatchQueue.main.async { [self] in
+            guard openMenu == nil, let view = webView, view.window != nil else {
+                return call.reject("请先关闭当前菜单再试。")
+            }
+            let menu = DocumentMenu(url: url) { [weak self] available in
+                self?.openMenu = nil
+                call.resolve(["available": available])
+            }
+            openMenu = menu
+            menu.present(in: view)
+        }
+    }
 
     @objc func extract(_ call: CAPPluginCall) {
         guard let request = call.getString("request"), let token = call.getString("token") else {
@@ -153,6 +179,49 @@ public final class KaibaoFiles: CAPPlugin, CAPBridgedPlugin {
                 if files.fileExists(atPath: url.path) { try files.removeItem(at: url) }
             }
             return [:]
+        }
+    }
+}
+
+// Hold the document and its temporary copy until UIKit finishes handing it
+// off. Dismissing the picker while sending must not delete the source early.
+private final class DocumentMenu: NSObject, UIDocumentInteractionControllerDelegate {
+    private let controller: UIDocumentInteractionController
+    private var completion: ((Bool) -> Void)?
+    private var sending = false
+
+    init(url: URL, completion: @escaping (Bool) -> Void) {
+        self.controller = UIDocumentInteractionController(url: url)
+        self.completion = completion
+        super.init()
+        controller.delegate = self
+    }
+
+    func present(in view: UIView) {
+        let anchor = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+        if !controller.presentOpenInMenu(from: anchor, in: view, animated: true) { finish(false) }
+    }
+
+    private func finish(_ available: Bool) {
+        let callback = completion
+        completion = nil
+        controller.delegate = nil
+        callback?(available)
+    }
+
+    func documentInteractionController(_ controller: UIDocumentInteractionController,
+                                       willBeginSendingToApplication application: String?) {
+        sending = true
+    }
+
+    func documentInteractionController(_ controller: UIDocumentInteractionController,
+                                       didEndSendingToApplication application: String?) {
+        finish(true)
+    }
+
+    func documentInteractionControllerDidDismissOpenInMenu(_ controller: UIDocumentInteractionController) {
+        DispatchQueue.main.async { [weak self] in
+            if let self = self, !self.sending { self.finish(true) }
         }
     }
 }

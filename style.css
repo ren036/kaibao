@@ -382,6 +382,10 @@ input[type="checkbox"]:checked::before { content: ""; width: 7px; height: 12px; 
 .item-more { padding: 0; min-width: 44px; font-size: 22px; letter-spacing: 1px; }
 .unpack { padding-inline: 14px; }
 #folder-footer:has(p:empty) { display: none; }
+#folder-footer:has(#folder-open-with:not([hidden])) { flex-wrap: wrap; gap: 6px; }
+#folder-footer:has(#folder-open-with:not([hidden])) #folder-status { flex-basis: 100%; }
+#folder-footer:has(#folder-open-with:not([hidden])) button { padding-inline: 10px; font-size: 14px; }
+#folder-open-with { flex: 1; }
 .contents:not(.selecting):has(#folder-status:empty) { padding-bottom: var(--bottom); }
 #folder-status { flex: 1; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; max-height: 6em; overflow: auto; }
 #folder-status.error, #item-remove { color: #a1304c; }
@@ -397,6 +401,7 @@ input[type="checkbox"]:checked::before { content: ""; width: 7px; height: 12px; 
 #password-error { color: #a1304c; }
 .password-options { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
 #password-diagnose { padding-inline: 0; font-size: 14px; }
+#password-open-with { width: 100%; margin-top: 6px; }
 #diagnosis-dialog::backdrop { background: #282338; }
 #diagnosis-dialog { padding-inline: max(var(--left), 16px) max(var(--right), 16px); }
 #diagnosis-result { user-select: text; -webkit-user-select: text; overflow-wrap: anywhere; }

@@ -40,12 +40,28 @@ export function webShareFile(blob, name) {
   return navigator.canShare({ files: [file] }) ? file : null;
 }
 
-export async function shareNative(entries) {
+export function shareNative(entries) {
+  return sendNative(entries, false);
+}
+
+export function canOpenWith() {
+  return isNative || Boolean(navigator.share && navigator.canShare);
+}
+
+export async function openWith({ blob, name }) {
+  if (isNative) return sendNative([{ blob, name }], true);
+  const file = webShareFile(blob, name);
+  if (!file) throw new Error('浏览器无法转交此文件，请先保存到设备再打开。');
+  await navigator.share({ files: [file] });
+}
+
+async function sendNative(entries, opening) {
   const Filesystem = nativeFilesystem();
-  const { Share } = window.Capacitor.Plugins;
+  const { Share, KaibaoFiles } = window.Capacitor.Plugins;
   const folder = 'kaibao-' + crypto.getRandomValues(new Uint32Array(4)).join('-');
   const files = [];
   const used = new Set();
+  let retain = false;
   await Filesystem.mkdir({ directory: 'CACHE', path: folder });
   try {
     for (const { blob, name } of entries) {
@@ -64,11 +80,20 @@ export async function shareNative(entries) {
       } else {
         files.push(await writeBlob(file, blob));
       }
+      if (opening && typeof KaibaoFiles?.openWith === 'function') {
+        const { available } = await KaibaoFiles.openWith({ path: file.path });
+        if (available) {
+          retain = isNativeAndroid;
+          return;
+        }
+      }
     }
+    // If the system has no registered document handler, try share extensions.
     await Share.share({ files });
+    retain = isNativeAndroid;
   } finally {
     // Android's chooser can return before the recipient has read its URI.
-    if (!isNativeAndroid || files.length !== entries.length) {
+    if (!retain) {
       await Filesystem.rmdir({ directory: 'CACHE', path: folder, recursive: true }).catch(() => {});
     }
   }

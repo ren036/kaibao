@@ -292,6 +292,48 @@ test('iOS shares the original archive by file URL and cleans only the temporary 
   assert.deepEqual(data.get(blob.nativeFile.path), original);
 });
 
+test('Open In hands off only the named archive copy, falling back only when no menu exists', async () => {
+  const { fs, data, bridge } = device();
+  const { openWith } = await import('../save.js');
+  const entry = { name: '📦 原始 文件.dzip', blob: createNativeStore().reference({ id: '1-2-3-4', size: 3 * 2 ** 30 }) };
+  const source = entry.blob.nativeFile.path;
+  data.set(source, Buffer.from([85, 65, 3, 4, 42]));
+  fs.readFile = assert.fail;
+  let folder, shares = 0, menus = 0;
+  fs.mkdir = async ({ path }) => { folder = path; };
+  fs.rmdir = async ({ path }) => {
+    assert.equal(path, folder);
+    data.delete(folder + '/' + entry.name);
+  };
+  const copy = fs.copy;
+  fs.copy = async options => {
+    await copy(options);
+    return { uri: 'file:///' + encodeURI(options.to) };
+  };
+  window.Capacitor.Plugins.Share = { async share({ files }) {
+    assert.deepEqual(files, ['file:///' + encodeURI(folder + '/' + entry.name)]);
+    shares++;
+  } };
+  bridge.openWith = async args => {
+    assert.deepEqual(args, { path: folder + '/' + entry.name });
+    assert.deepEqual(data.get(args.path), data.get(source));
+    return { available: ++menus === 1 };
+  };
+  await openWith({ ...entry, password: 'not-for-export' });
+  assert.equal(shares, 0);
+  assert.equal(data.size, 1);
+  await openWith(entry);
+  assert.equal(menus, 2);
+  assert.equal(shares, 1);
+  bridge.openWith = async () => { throw new Error('Share canceled'); };
+  await assert.rejects(openWith(entry), /Share canceled/);
+  assert.equal(shares, 1);
+  delete bridge.openWith;
+  await openWith(entry);
+  assert.equal(shares, 2);
+  assert.deepEqual([...data.keys()], [source]);
+});
+
 test('iOS batch save uses one share sheet and clears its temporary copies on failure', async () => {
   const { fs } = device();
   const { shareNative } = await import('../save.js');
