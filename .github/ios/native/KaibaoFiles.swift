@@ -8,6 +8,12 @@ final class KaibaoViewController: CAPBridgeViewController {
     }
 }
 
+extension AppDelegate {
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        KBVideoOrientations(window)
+    }
+}
+
 extension SceneDelegate {
     func receive(_ contexts: Set<UIOpenURLContext>) {
         let urls = contexts.map { $0.url }.filter { $0.isFileURL }
@@ -55,7 +61,7 @@ extension SceneDelegate {
 public final class KaibaoFiles: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "KaibaoFiles"
     public let jsName = "KaibaoFiles"
-    public let pluginMethods: [CAPPluginMethod] = ["catalog", "commit", "pending", "finish", "extract", "stopExtraction", "openWith"].map {
+    public let pluginMethods: [CAPPluginMethod] = ["catalog", "commit", "pending", "finish", "extract", "stopExtraction", "openWith", "playVideo"].map {
         CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise)
     }
     private let queue = DispatchQueue(label: "com.ren036.kaibao.files")
@@ -64,6 +70,32 @@ public final class KaibaoFiles: CAPPlugin, CAPBridgedPlugin {
     private let extractionLock = NSLock()
     private var extraction: Extraction?
     private var openMenu: DocumentMenu?
+
+    @objc func playVideo(_ call: CAPPluginCall) {
+        guard let items = call.getArray("items") as? [[String: Any]],
+              let index = call.getInt("index"), items.indices.contains(index),
+              let pattern = try? NSRegularExpression(pattern: #"^[0-9]{1,10}(-[0-9]{1,10}){3}(\.(mp4|m4v|webm|mov))?\z"#) else {
+            return call.reject("无效的播放列表。")
+        }
+        let root = Inbox.library.appendingPathComponent("objects", isDirectory: true).resolvingSymlinksInPath()
+        var videos = [[String: Any]]()
+        for item in items {
+            guard let file = item["file"] as? String, let title = item["title"] as? String,
+                  pattern.firstMatch(in: file, range: NSRange(file.startIndex..., in: file)) != nil else {
+                return call.reject("无效的视频编号。")
+            }
+            videos.append(["url": root.appendingPathComponent(file), "title": title,
+                           "start": item["start"] as? Double ?? 0])
+        }
+        DispatchQueue.main.async { [self] in
+            guard let host = bridge?.viewController, host.view.window != nil,
+                  host.presentedViewController == nil else { return call.reject("请先关闭当前窗口。") }
+            let controller = KBMakeVideoController(videos, index, call.getBool("autoplay") ?? true, { [weak self] event in
+                self?.notifyListeners("videoProgress", data: event)
+            }, { call.resolve() })
+            host.present(controller, animated: true)
+        }
+    }
 
     @objc func openWith(_ call: CAPPluginCall) {
         // Only expose one file staged in the dedicated outbound cache folder.

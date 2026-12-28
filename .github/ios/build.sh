@@ -34,13 +34,15 @@ SWIFT
 fi
 
 node configure-native.mjs
+cp Podfile ios/App/Podfile
+pod install --project-directory=ios/App
 export IPHONEOS_DEPLOYMENT_TARGET=15.0
 cargo +stable build --manifest-path stream/Cargo.toml --locked --release \
   --target-dir stream/target --target aarch64-apple-ios
 cp stream/target/aarch64-apple-ios/release/libkaibao_stream.a ios/App/KaibaoNative/
 xcrun lipo ios/App/KaibaoNative/libkaibao_stream.a -verify_arch arm64
 xcodebuild -version
-xcodebuild -quiet -project ios/App/App.xcodeproj -scheme App \
+xcodebuild -quiet -workspace ios/App/App.xcworkspace -scheme App \
   -configuration Release -destination 'generic/platform=iOS' \
   -derivedDataPath "$PWD/build" \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
@@ -57,7 +59,9 @@ xcrun lipo "$extension/KaibaoShare" -verify_arch arm64
 test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.ren036.kaibao
 xcrun lipo "$app/App" -verify_arch arm64
 grep -q '"LiveUpdatePlugin"' "$app/capacitor.config.json"
-for file in index.html memory.js worker.js save.js native-store.js updates.js version.js vendor/libarchive.wasm vendor/pdf/pdf.worker.min.js; do
+test -d "$app/SJVideoPlayer.bundle"
+test -d "$app/SJBaseVideoPlayerResources.bundle"
+for file in index.html memory.js worker.js save.js native-store.js native-video.js updates.js version.js vendor/libarchive.wasm vendor/pdf/pdf.worker.min.js; do
   test -s "$app/public/$file"
 done
 

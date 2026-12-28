@@ -13,6 +13,13 @@ let locked = false;
 let shareFile;
 
 if (isNative) {
+  if (window.Capacitor.Plugins.KaibaoFiles?.playVideo) {
+    get('web-video-help').hidden = true;
+    get('native-video-help').hidden = false;
+    get('native-video-tips').textContent = isNativeIOS
+      ? '左右滑动调进度，左侧上下滑调亮度，右侧上下滑调音量。长按临时 2 倍速，双指捏合切换画面填充方式，点全屏按钮切换横竖屏。'
+      : '拖动进度条跳转，点设置调整倍速。点「铺满」或「适应」调整画面，点全屏按钮切换横竖屏。';
+  }
   get('extract-limits').textContent = 'ZIP、常见 DZIP、RAR、7Z、TAR 等支持大文件分块解压。单次输出最多 32 GiB，需额外保留 128 MiB 可用空间。其他格式仍限输入 128 MiB、输出 192 MiB。';
 }
 

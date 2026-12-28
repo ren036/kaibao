@@ -12,7 +12,7 @@ else cap('sync', 'android');
 const revision = Number(execFileSync('git', ['rev-list', '--count', 'HEAD']));
 const src = 'android/app/src/main';
 const pkg = src + '/java/com/ren036/kaibao/';
-for (const name of ['MainActivity.java', 'KaibaoFiles.java', 'Stream.java']) cpSync('native/' + name, pkg + name);
+for (const name of ['MainActivity.java', 'KaibaoFiles.java', 'VideoDialog.java', 'Stream.java']) cpSync('native/' + name, pkg + name);
 const edit = (file, fn) => writeFileSync(file, fn(readFileSync(file, 'utf8')));
 edit('android/gradle/wrapper/gradle-wrapper.properties', s => s.replace('-all.zip', '-bin.zip'));
 edit('android/build.gradle', s => s.replace(/classpath 'com.google.gms:google-services:[^']*'/, ''));
@@ -20,7 +20,14 @@ edit('android/app/build.gradle', s => {
   s = s.split('// Kaibao signing')[0].trimEnd()
     .replace(/versionCode \d+/, 'versionCode ' + revision)
     .replace(/versionName "[^"]+"/, 'versionName "1.0.' + revision + '"');
-  return s + '\n\n// Kaibao signing\n' + readFileSync('signing.gradle', 'utf8');
+  return s + `
+
+// Kaibao signing and native player
+dependencies {
+    implementation 'androidx.media3:media3-exoplayer:1.8.0'
+    implementation 'androidx.media3:media3-ui:1.8.0'
+}
+` + readFileSync('signing.gradle', 'utf8');
 });
 edit(src + '/AndroidManifest.xml', s => s.replace('android:allowBackup="true"', 'android:allowBackup="false"')
   .replaceAll(/@mipmap\/ic_launcher(_round)?/g, '@drawable/kaibao'));

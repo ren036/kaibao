@@ -1,6 +1,9 @@
 #pragma once
 #include <stdint.h>
 #include <os/proc.h>
+#ifdef __OBJC__
+#import "KBVideo.h"
+#endif
 
 typedef int64_t (*KBProgress)(void * _Nonnull, uint64_t, uint64_t);
 char * _Nonnull kaibao_extract(const char * _Nonnull root, const char * _Nonnull request,

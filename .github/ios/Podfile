@@ -1,0 +1,21 @@
+platform :ios, '15.0'
+install! 'cocoapods', :deterministic_uuids => false
+
+# Capacitor stays in SwiftPM. Only the main app links the Objective-C player.
+target 'App' do
+  pod 'SJVideoPlayer', '3.4.3'
+  pod 'SJBaseVideoPlayer', '3.7.8'
+  # Use the upstream GitHub snapshot so CI doesn't depend on Gitee.
+  pod 'SJUIKit/AttributesFactory', :git => 'https://github.com/changsanjiang/SJUIKit.git',
+                                   :commit => 'f51a156a546089962ceda585c1cd7a9a0f199f0a'
+  pod 'Masonry', '1.1.0'
+  pod 'YYModel', '1.0.4'
+end
+
+post_install do |installer|
+  installer.pods_project.targets.each do |target|
+    target.build_configurations.each do |config|
+      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+    end
+  end
+end

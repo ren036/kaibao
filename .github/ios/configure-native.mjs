@@ -13,7 +13,7 @@ const app = project.getFirstTarget();
 const group = project.getFirstProject().firstProject.mainGroup;
 const native = 'KaibaoNative';
 mkdirSync(path(native), { recursive: true });
-for (const name of ['Inbox.swift', 'KaibaoFiles.swift', 'ShareViewController.swift', 'Stream.h']) {
+for (const name of ['Inbox.swift', 'KaibaoFiles.swift', 'ShareViewController.swift', 'Stream.h', 'KBVideo.h', 'KBVideo.m']) {
   copyFileSync(join(import.meta.dirname, 'native', name), path(native + '/' + name));
 }
 
@@ -97,10 +97,14 @@ if (!project.hasFile(native + '/KaibaoFiles.swift')) {
     APPLICATION_EXTENSION_API_ONLY: 'YES', MARKETING_VERSION: '1.0', CURRENT_PROJECT_VERSION: '1'
   });
 }
+if (!project.hasFile(native + '/KBVideo.m')) {
+  project.addSourceFile(native + '/KBVideo.m', { target: app.uuid }, group);
+}
 configure(app.uuid, {
+  ENABLE_USER_SCRIPT_SANDBOXING: 'NO',
   SWIFT_OBJC_BRIDGING_HEADER: native + '/Stream.h',
   LIBRARY_SEARCH_PATHS: '"$(inherited) $(PROJECT_DIR)/KaibaoNative"',
-  OTHER_LDFLAGS: '"$(inherited) -lkaibao_stream -framework Security"'
+  OTHER_LDFLAGS: '"$(inherited) -ObjC -lkaibao_stream -framework Security"'
 });
 writeFileSync(file, project.writeSync({ omitEmptyValues: true }));
 

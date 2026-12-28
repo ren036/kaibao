@@ -14,7 +14,12 @@ with ZipFile(sys.argv[1]) as apk:
     for path in Path('www').rglob('*'):
         if path.is_file() and apk.read('assets/public/' + path.relative_to('www').as_posix()) != path.read_bytes():
             raise ValueError(f'Packaged asset differs: {path}')
-    if not any(b'Lcom/ren036/kaibao/KaibaoFiles;' in apk.read(name)
-               for name in apk.namelist() if name.startswith('classes') and name.endswith('.dex')):
-        raise ValueError('Missing Android file plugin')
+    required = {b'Lcom/ren036/kaibao/KaibaoFiles;', b'Lcom/ren036/kaibao/VideoDialog;',
+                b'Landroidx/media3/exoplayer/ExoPlayer;', b'Landroidx/media3/ui/PlayerView;'}
+    for name in apk.namelist():
+        if name.startswith('classes') and name.endswith('.dex'):
+            dex = apk.read(name)
+            required = {symbol for symbol in required if symbol not in dex}
+    if required:
+        raise ValueError(f'Missing Android components: {required}')
     print('APK contents, native libraries and WebView resources verified')

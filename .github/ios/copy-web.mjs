@@ -8,7 +8,7 @@ export function copyWeb(web) {
 
   // Only ship the app and its offline resources, never the repository or build tools.
   for (const file of [
-    'index.html', 'manifest.webmanifest', 'style.css', 'app.js', 'library.js', 'library-store.js', 'native-store.js', 'save.js',
+    'index.html', 'manifest.webmanifest', 'style.css', 'app.js', 'library.js', 'library-store.js', 'native-store.js', 'native-video.js', 'save.js',
     'worker.js', 'formats.js', 'memory.js', 'decoders.js', 'dzip.js', 'zip-compat.js', 'diagnostics.js', 'preview.js', 'video-player.js', 'player-media.js', 'pdf-preview.js', 'update-dialog.js',
     'assets', 'vendor'
   ]) {

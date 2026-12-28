@@ -4,9 +4,9 @@ export function playbackHistory() {
   let entries = new Map();
   try { entries = new Map(JSON.parse(localStorage.getItem(historyKey))); } catch {}
   return {
-    resume(id, duration) {
+    resume(id, duration = entries.get(id)?.duration) {
       const item = entries.get(id);
-      return item?.duration === duration && Number.isFinite(item.time) && item.time > 0 && item.time < duration
+      return item && item.duration === duration && Number.isFinite(item.time) && item.time > 0 && item.time < duration
         ? item.time : 0;
     },
     save(id, time, duration) {

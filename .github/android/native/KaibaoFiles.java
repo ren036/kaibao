@@ -41,6 +41,7 @@ public final class KaibaoFiles extends Plugin {
     private File objects, shares;
     private AtomicFile catalog;
     private ActivityManager manager;
+    private VideoDialog video;
 
     @Override public void load() {
         File root = new File(getContext().getFilesDir(), "Kaibao");
@@ -51,9 +52,43 @@ public final class KaibaoFiles extends Plugin {
     }
 
     @Override protected void handleOnDestroy() {
+        if (video != null) video.dismiss();
         Stream job = active;
         if (job != null) job.cancelled = true;
         io.shutdown();
+    }
+
+    @Override protected void handleOnPause() {
+        if (video != null) video.pause();
+    }
+
+    @PluginMethod public void playVideo(PluginCall call) {
+        JSONArray items = call.getArray("items");
+        int index = call.getInt("index", -1);
+        if (items == null || index < 0 || index >= items.length()) {
+            call.reject("无效的播放列表。");
+            return;
+        }
+        Activity activity = getActivity();
+        activity.runOnUiThread(() -> {
+            if (video != null || activity.isFinishing() || activity.isDestroyed()) {
+                call.reject("无法打开播放器。");
+                return;
+            }
+            try {
+                video = new VideoDialog(activity, objects, items, index, call.getBoolean("autoplay", true),
+                    event -> notifyListeners("videoProgress", event));
+                video.setOnDismissListener(dialog -> {
+                    video = null;
+                    call.resolve();
+                });
+                video.show();
+            } catch (RuntimeException error) {
+                if (video != null) video.dismiss();
+                video = null;
+                call.reject("无法打开视频，请检查文件或用其他应用打开。");
+            }
+        });
     }
 
     private interface Task { JSObject run() throws Exception; }

@@ -444,17 +444,22 @@ export function createLibrary({ formatBytes, preview, save, askPassword }) {
   const fileOrder = (a, b) => b.created - a.created || collator.compare(a.name, b.name);
 
   async function previewVideo(item, file) {
-    // Keep only metadata for siblings. A native video is played from its URI.
-    const playlist = items.filter(entry => !entry.directory && !recognized.has(entry.id)
+    // Keep the queue in the same order as the folder. Never preload sibling files.
+    const videos = items.filter(entry => !entry.directory && !recognized.has(entry.id)
       && previewType(entry.name)?.[0] === 'video' && (entry.media || !isNative || entry.size <= maxInput))
-      .sort(fileOrder).map(entry => ({
-        id: entry.id, name: entry.name,
-        async load() {
-          const mime = previewType(entry.name)[1];
-          if (entry.media) return { mime, blob: await exportFile(entry), url: await mediaUrl(entry) };
-          return { mime, blob: await readFile(entry) };
-        }
-      }));
+      .sort(fileOrder);
+    if (isNative && window.Capacitor.Plugins.KaibaoFiles?.playVideo) {
+      const { playNativeVideo } = await import('./native-video.js');
+      return playNativeVideo(window.Capacitor.Plugins.KaibaoFiles, videos, item.id);
+    }
+    const playlist = videos.map(entry => ({
+      id: entry.id, name: entry.name,
+      async load() {
+        const mime = previewType(entry.name)[1];
+        if (entry.media) return { mime, blob: await exportFile(entry), url: await mediaUrl(entry) };
+        return { mime, blob: await readFile(entry) };
+      }
+    }));
     const active = playlist.find(entry => entry.id === item.id);
     if (!active) return preview({ blob: file, name: item.name });
     const source = file && !item.media ? { blob: file } : await active.load();
